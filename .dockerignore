@@ -1,0 +1,13 @@
+**
+!Dockerfile
+!client
+!client/index.html
+!client/package.json
+!client/package-lock.json
+!client/vite.config.js
+!client/src
+!client/src/**
+!server
+!server/common.py
+!server/web.py
+!server/worker.py

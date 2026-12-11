@@ -1,0 +1,6 @@
+.env
+.env.*
+generated_images/
+__pycache__/
+*.py[cod]
+.DS_Store
