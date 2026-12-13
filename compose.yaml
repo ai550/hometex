@@ -5,7 +5,13 @@ services:
       target: web
     user: "10001:10001"
     environment:
+      # Password for the first account, "hometex". Only used when no account exists yet.
       HOMETEX_PASSWORD: ${HOMETEX_PASSWORD:?Set HOMETEX_PASSWORD in a private .env file}
+      # Host names and origins people use to reach HomeTeX, when that is not localhost.
+      HOMETEX_ALLOWED_HOSTS: ${HOMETEX_ALLOWED_HOSTS:-localhost,127.0.0.1,[::1]}
+      HOMETEX_CSRF_TRUSTED_ORIGINS: ${HOMETEX_CSRF_TRUSTED_ORIGINS:-}
+      # Set to 1 behind a reverse proxy that terminates HTTPS and sends X-Forwarded-Proto.
+      HOMETEX_BEHIND_TLS_PROXY: ${HOMETEX_BEHIND_TLS_PROXY:-}
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]

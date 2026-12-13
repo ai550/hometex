@@ -15,11 +15,15 @@ RUN groupadd -g 10001 hometex && useradd -u 10001 -g 10001 -M -s /usr/sbin/nolog
 COPY server/common.py /app/common.py
 
 FROM base AS web
+COPY server/requirements.txt /app/requirements.txt
+RUN pip install --no-cache-dir --root-user-action=ignore -r /app/requirements.txt
 COPY --from=ui /build/dist /app/static
-COPY server/web.py /app/web.py
+COPY server/manage.py /app/manage.py
+COPY server/hometex /app/hometex
+COPY server/editor /app/editor
 USER 10001:10001
 EXPOSE 8000
-CMD ["python", "/app/web.py"]
+CMD ["sh", "-c", "python manage.py migrate --noinput && python manage.py bootstrap && exec gunicorn hometex.wsgi --bind 0.0.0.0:8000 --workers 1 --threads 16 --timeout 60 --worker-tmp-dir /tmp --access-logfile -"]
 
 FROM base AS compiler
 RUN apt-get update \

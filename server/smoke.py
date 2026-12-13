@@ -1,6 +1,7 @@
-"""Run against a disposable HomeTeX instance. Overwrites its saved test workspace."""
+"""Run against a disposable HomeTeX instance. Overwrites the test account's saved workspace."""
 
 import base64
+import http.cookiejar
 import json
 import os
 import sys
@@ -8,32 +9,52 @@ import urllib.error
 import urllib.request
 
 BASE = os.environ.get("HOMETEX_TEST_URL", "http://127.0.0.1:18787")
+USERNAME = os.environ.get("HOMETEX_TEST_USER", "hometex")
 PASSWORD = os.environ["HOMETEX_PASSWORD"]
-AUTH = "Basic " + base64.b64encode(f"hometex:{PASSWORD}".encode()).decode()
 SOURCE = "\\documentclass{article}\n\\begin{document}\n\\input{greeting}\n\\end{document}\n"
 
 
-def request(path, method="GET", body=None, auth=True, expected=200):
-    headers = {"Authorization": AUTH} if auth else {}
-    payload = None
-    if body is not None:
-        headers["Content-Type"] = "application/json"
-        payload = json.dumps(body).encode()
-    req = urllib.request.Request(BASE + path, data=payload, method=method, headers=headers)
-    try:
-        with urllib.request.urlopen(req, timeout=45) as res:
-            assert res.status == expected, (res.status, path)
-            return json.loads(res.read())
-    except urllib.error.HTTPError as exc:
-        if exc.code != expected:
-            raise AssertionError((path, exc.code, exc.read().decode(errors="replace"))) from exc
-        content = exc.read()
-        return json.loads(content) if content else None
+class Session:
+    """A browser-like client: cookies, plus the CSRF token echoed in a header on writes."""
+
+    def __init__(self):
+        self.cookies = http.cookiejar.CookieJar()
+        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.cookies))
+
+    def csrf_token(self):
+        return next((cookie.value for cookie in self.cookies if cookie.name == "csrftoken"), "")
+
+    def request(self, path, method="GET", body=None, expected=200):
+        headers = {}
+        payload = None
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+            payload = json.dumps(body).encode()
+        if method != "GET":
+            headers["X-CSRFToken"] = self.csrf_token()
+        req = urllib.request.Request(BASE + path, data=payload, method=method, headers=headers)
+        try:
+            with self.opener.open(req, timeout=45) as res:
+                assert res.status == expected, (res.status, path)
+                return json.loads(res.read())
+        except urllib.error.HTTPError as exc:
+            if exc.code != expected:
+                raise AssertionError((path, exc.code, exc.read().decode(errors="replace"))) from exc
+            content = exc.read()
+            return json.loads(content) if content else None
+
+    def sign_in(self, password=PASSWORD, expected=200):
+        assert self.request("/api/auth/session")["user"] is None
+        return self.request("/api/auth/login", "POST", {"username": USERNAME, "password": password}, expected=expected)
 
 
 def main():
-    request("/api/project", auth=False, expected=401)
-    previous = request("/api/project")["project"]
+    anonymous = Session()
+    anonymous.request("/api/project", expected=401)
+    assert "error" in anonymous.sign_in(password=PASSWORD + "-wrong", expected=400)
+    session = Session()
+    assert session.sign_in()["user"] == {"username": USERNAME}
+    previous = session.request("/api/project")["project"]
     if "--check-persisted" in sys.argv:
         assert previous is not None
         assert previous["files"][0]["source"] == SOURCE
@@ -49,12 +70,12 @@ def main():
         ],
         "folders": [],
     }
-    save = request("/api/project", method="PUT", body=project)
+    save = session.request("/api/project", method="PUT", body=project)
     assert save["revision"] == 1, save
-    request("/api/project", method="PUT", body=project, expected=409)
+    session.request("/api/project", method="PUT", body=project, expected=409)
     project["revision"] = 1
-    assert request("/api/project")["project"] == project
-    result = request("/api/compile", method="POST", body=project)
+    assert session.request("/api/project")["project"] == project
+    result = session.request("/api/compile", method="POST", body=project)
     assert result["ok"], result.get("log")
     assert base64.b64decode(result["pdf"]).startswith(b"%PDF-")
     assert "greeting.tex" in result["log"]
@@ -64,10 +85,12 @@ def main():
             {"id": "main", "name": "Main.tex", "source": "\\documentclass{article}\n\\begin{document}\nMissing end.\n"}
         ],
     }
-    failure = request("/api/compile", method="POST", body=broken)
+    failure = session.request("/api/compile", method="POST", body=broken)
     assert not failure["ok"] and failure["log"] and "pdf" not in failure, failure
-    assert request("/api/project")["project"] == project
-    print("Authentication, save/load, stale revision, real PDF and failed-build logs passed.")
+    assert session.request("/api/project")["project"] == project
+    session.request("/api/auth/logout", method="POST")
+    session.request("/api/project", expected=401)
+    print("Sign-in, save/load, stale revision, real PDF, failed-build logs and sign-out passed.")
 
 
 if __name__ == "__main__":
