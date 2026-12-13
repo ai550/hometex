@@ -1,0 +1,8 @@
+line-length = 120
+target-version = "py313"
+
+[lint]
+# pycodestyle, Pyflakes, bugbear, import order and pyupgrade.
+select = ["E", "F", "W", "B", "I", "UP"]
+# The formatter keeps code within line-length; long strings such as the CSP header may stay long.
+ignore = ["E501"]

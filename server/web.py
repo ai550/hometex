@@ -3,7 +3,6 @@ import hmac
 import json
 import os
 import shutil
-import socket
 import threading
 import time
 from functools import partial
@@ -23,9 +22,11 @@ BUILD_LOCK = threading.Lock()
 BUILD_WAIT = 35
 EXPECTED_AUTH = "Basic " + base64.b64encode(f"hometex:{PASSWORD}".encode()).decode()
 
+
 class InputError(Exception):
     def __init__(self, detail, status=400):
         self.detail, self.status = detail, status
+
 
 class Server(ThreadingHTTPServer):
     slots = threading.BoundedSemaphore(16)
@@ -46,6 +47,7 @@ class Server(ThreadingHTTPServer):
         finally:
             self.slots.release()
 
+
 class Handler(SimpleHTTPRequestHandler):
     server_version = "HomeTeX"
     sys_version = ""
@@ -57,7 +59,10 @@ class Handler(SimpleHTTPRequestHandler):
     def end_headers(self):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-src 'self' blob:; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-src 'self' blob:; img-src 'self' data: blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        )
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
 
@@ -100,10 +105,18 @@ class Handler(SimpleHTTPRequestHandler):
             super().do_HEAD()
 
     def read_project(self):
-        if self.headers.get("Sec-Fetch-Site") in {"cross-site", "same-site"} or self.headers.get("Content-Type", "").split(";", 1)[0] != "application/json":
+        if (
+            self.headers.get("Sec-Fetch-Site") in {"cross-site", "same-site"}
+            or self.headers.get("Content-Type", "").split(";", 1)[0] != "application/json"
+        ):
             raise InputError("Send a same-origin JSON request.", 415)
         lengths = self.headers.get_all("Content-Length") or []
-        if self.headers.get("Transfer-Encoding") or len(lengths) != 1 or not lengths[0].isdecimal() or len(lengths[0]) > 8:
+        if (
+            self.headers.get("Transfer-Encoding")
+            or len(lengths) != 1
+            or not lengths[0].isdecimal()
+            or len(lengths[0]) > 8
+        ):
             raise InputError("A valid content length is required.", 411)
         length = int(lengths[0])
         if not 0 < length <= MAX_REQUEST:
@@ -114,8 +127,12 @@ class Handler(SimpleHTTPRequestHandler):
                 raise InputError("Incomplete request.")
             return validate_project(json.loads(raw))
         except (ValueError, UnicodeError, RecursionError) as error:
-            raise InputError(str(error) if isinstance(error, ValueError) and not isinstance(error, (json.JSONDecodeError, UnicodeError)) else "Invalid JSON project.") from error
-        except (TimeoutError, socket.timeout) as error:
+            raise InputError(
+                str(error)
+                if isinstance(error, ValueError) and not isinstance(error, (json.JSONDecodeError, UnicodeError))
+                else "Invalid JSON project."
+            ) from error
+        except TimeoutError as error:
             raise InputError("Request timed out.", 408) from error
 
     def do_PUT(self):
@@ -158,6 +175,7 @@ class Handler(SimpleHTTPRequestHandler):
         except OSError:
             self.reply(503, {"error": "Could not reach the compiler spool."})
 
+
 def compile_project(project):
     job = SPOOL / uuid4().hex
     job.mkdir()
@@ -180,6 +198,7 @@ def compile_project(project):
     finally:
         shutil.rmtree(job, ignore_errors=True)
 
+
 def main():
     if len(PASSWORD) < 20:
         raise SystemExit("Set HOMETEX_PASSWORD to at least 20 characters.")
@@ -188,6 +207,7 @@ def main():
     with Server(("0.0.0.0", int(os.environ.get("HOMETEX_PORT", "8000"))), partial(Handler, directory=STATIC)) as server:
         print("HomeTeX serving", flush=True)
         server.serve_forever(poll_interval=0.25)
+
 
 if __name__ == "__main__":
     main()

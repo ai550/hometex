@@ -12,6 +12,7 @@ PASSWORD = os.environ["HOMETEX_PASSWORD"]
 AUTH = "Basic " + base64.b64encode(f"hometex:{PASSWORD}".encode()).decode()
 SOURCE = "\\documentclass{article}\n\\begin{document}\n\\input{greeting}\n\\end{document}\n"
 
+
 def request(path, method="GET", body=None, auth=True, expected=200):
     headers = {"Authorization": AUTH} if auth else {}
     payload = None
@@ -28,6 +29,7 @@ def request(path, method="GET", body=None, auth=True, expected=200):
             raise AssertionError((path, exc.code, exc.read().decode(errors="replace"))) from exc
         content = exc.read()
         return json.loads(content) if content else None
+
 
 def main():
     request("/api/project", auth=False, expected=401)
@@ -56,11 +58,17 @@ def main():
     assert result["ok"], result.get("log")
     assert base64.b64decode(result["pdf"]).startswith(b"%PDF-")
     assert "greeting.tex" in result["log"]
-    broken = {**project, "files": [{"id": "main", "name": "Main.tex", "source": "\\documentclass{article}\n\\begin{document}\nMissing end.\n"}]}
+    broken = {
+        **project,
+        "files": [
+            {"id": "main", "name": "Main.tex", "source": "\\documentclass{article}\n\\begin{document}\nMissing end.\n"}
+        ],
+    }
     failure = request("/api/compile", method="POST", body=broken)
     assert not failure["ok"] and failure["log"] and "pdf" not in failure, failure
     assert request("/api/project")["project"] == project
     print("Authentication, save/load, stale revision, real PDF and failed-build logs passed.")
+
 
 if __name__ == "__main__":
     main()

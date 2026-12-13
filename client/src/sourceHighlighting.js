@@ -19,7 +19,7 @@ function readVerbatim(stream, state) {
     const delimiter = state.literalDelimiter
     state.literalDelimiter = null
     stream.next()
-    while (!stream.eol() && stream.next() !== delimiter) {}
+    while (!stream.eol() && stream.next() !== delimiter) { /* Consume through the closing delimiter. */ }
     return 'string'
   }
 
@@ -151,7 +151,7 @@ const latex = StreamLanguage.define({
     if (stream.match(/^(?:#(?:[1-9]|#)|[&~])/) || (inMath && stream.match(/^[^\s\p{L}\p{M}\p{N}{}[\]]/u))) return 'operator'
     if (stream.match(/^[{}[\]]/) || (inOptions && stream.match(/^[=,]/))) return 'bracket'
     if ((inOptions || namedArgumentCommands.has(group?.command) || /^(?:auto|foot|paren|smart|super|text)?cite/i.test(group?.command ?? ''))
-      && stream.match(/^[^\s\\{}\[\]$%,=]+/)) return 'atom'
+      && stream.match(/^[^\s\\{}[\]$%,=]+/)) return 'atom'
 
     // Keep ordinary words together so numbers inside prose are not split into tokens.
     if (!stream.match(/^[\p{L}\p{M}\p{N}]+/u)) stream.next()
