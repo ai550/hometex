@@ -35,7 +35,6 @@ export const symbolGroups = {
 const symbols = [...Object.values(symbolGroups).flat(), ...greekSymbols.filter(([, , code]) => code == null)]
 export const symbolsByCommand = new Map(symbols.filter(([, command]) => command)
   .map(([glyph, command, code]) => [command, { glyph, code }]))
-export const headingSizes = [19, 16, 14, 13, 12]
 
 export function readGroup(source, start, opener = '{') {
   if (source[start] !== opener) return null

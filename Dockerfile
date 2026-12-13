@@ -3,6 +3,7 @@ WORKDIR /build
 COPY client/package.json client/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY client/index.html client/vite.config.js ./
+COPY client/public ./public
 COPY client/src ./src
 RUN npm run build
 

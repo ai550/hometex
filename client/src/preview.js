@@ -1,7 +1,5 @@
 import { greekPdfCodes } from './greekSymbols.js'
-import { commentStart, headingLevels, readGroup, readHeading, safeLink, symbolsByCommand } from './latexEditing.js'
-
-export const pageFormat = { width: 612, height: 792 }
+import { headingLevels, readGroup, readHeading, safeLink, symbolsByCommand } from './latexEditing.js'
 
 const inlineStyles = { textbf: { bold: true }, textit: { italic: true }, emph: { italic: true }, texttt: { mono: true } }
 const literalCommands = { textbackslash: '\\', textasciicircum: '^', textasciitilde: '~' }
@@ -88,65 +86,4 @@ export function getOutline(source) {
     parents.push(section)
   }
   return outline
-}
-
-function readBlocks(source) {
-  const blocks = []
-  let paragraphEnded = true
-  for (const line of source.split('\n').map((line) => line.trim())) {
-    if (!line) {
-      paragraphEnded = true
-      continue
-    }
-
-    const heading = readHeading(line)
-    const item = line.match(/^\\item(?:\[([^\]]+)\])?\s*(.*)$/)
-    const dated = line.match(/^(.*?)\s*\\hfill\s*(.*?)(?:\\\\)?$/)
-    const previous = blocks.at(-1)
-
-    if (heading) {
-      const level = headingLevels.findIndex(({ command }) => command === heading.command)
-      blocks.push({ type: 'section', text: heading.title.text, level })
-    } else if (item) {
-      const type = item[1] ? 'description' : 'bullets'
-      if (previous?.type !== type) blocks.push({ type, items: [] })
-      blocks.at(-1).items.push({ label: item[1], text: item[2] })
-    } else if (dated) {
-      blocks.push({ type: 'dated', text: dated[1], date: withInline(dated[2]).text })
-    } else if (/^\\(?:begin|end|vspace|hrule|noindent|par)(?:\b|$)/.test(line)) {
-      continue
-    } else {
-      const content = line.replace(/\\\\$/, '')
-      if (previous?.type === 'paragraph' && !paragraphEnded) {
-        previous.text += ' ' + content
-      } else {
-        blocks.push({ type: 'paragraph', text: content })
-      }
-      paragraphEnded = line.endsWith('\\\\')
-    }
-  }
-
-  return blocks.map((block) => block.items
-    ? { ...block, items: block.items.map((item) => ({ label: item.label && withInline(item.label).text, ...withInline(item.text) })) }
-    : { ...block, ...withInline(block.text) })
-}
-
-export function compilePreview(source) {
-  const cleanSource = source.split('\n').map((line) => line.slice(0, commentStart(line))).join('\n')
-  const document = cleanSource.match(/\\begin\{document\}([\s\S]*?)\\end\{document\}/)
-  if (!document) throw new Error('Main.tex needs a \\begin{document} and \\end{document}.')
-
-  return document[1].split(/\\(?:newpage|clearpage)\b/).map((page) => {
-    const center = page.match(/\\begin\{center\}([\s\S]*?)\\end\{center\}/)
-    const headings = (center?.[1] ?? '').split('\n').flatMap((line) => {
-      const text = line.trim().replace(/\\\\(?:\[[^\]]*\])?$/, '')
-      const group = readGroup(text, 0)
-      const body = group?.end === text.length ? group.text : text
-      const content = withInline(body.replace(/^(?:\\(?:LARGE|Large|large|huge|Huge|normalsize|bfseries|itshape)\s*)+/, ''))
-      return content.text ? [content] : []
-    })
-    const [first, second] = headings
-    const blocks = readBlocks(center ? page.replace(center[0], '') : page)
-    return { title: first?.text ?? '', titleRuns: first?.runs ?? [], subtitleRuns: second?.runs ?? [], blocks }
-  })
 }
