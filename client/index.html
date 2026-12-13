@@ -5,14 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <title>HomeTeX</title>
-    <script>
-      try {
-        const theme = localStorage.getItem('hometex-theme')
-        if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme
-      } catch {
-        // Follow the system preference if storage is unavailable.
-      }
-    </script>
+    <script src="/theme.js"></script>
   </head>
   <body>
     <div id="app"></div>
