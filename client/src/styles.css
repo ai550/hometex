@@ -34,7 +34,13 @@
   --warning-ink: light-dark(#8c4700, #ffcc7e);
   --selection: light-dark(#c6dcfa, #3a5575);
   --scroll-thumb: light-dark(#aaa, #646f7b);
-  --ui-size: clamp(14px, 1vw, 16px);
+  /* Fluid type scale. Sizes grow smoothly from 768px to 1600px wide (the wordmark to 1730px) and
+     are in rem, so they also follow the browser's font-size setting. At 1600px and wider they
+     match the reviewed mockup. */
+  --ui-size: clamp(.875rem, .76rem + .24vw, 1rem);
+  --tab-size: clamp(.8125rem, .64rem + .36vw, 1rem);
+  --code-size: clamp(.8125rem, .668rem + .3vw, .96875rem);
+  --wordmark-size: clamp(1.6875rem, 1.24rem + .94vw, 2.25rem);
   --icon-size: clamp(18px, 1.28vw, 22px);
   --panel-radius: 14px;
 }
@@ -86,7 +92,7 @@ h1, h2, p { margin: 0; }
 
 .wordmark {
   flex: none;
-  font-size: clamp(27px, 2.08vw, 36px);
+  font-size: var(--wordmark-size);
   font-weight: 725;
   letter-spacing: -.055em;
   line-height: 1;
@@ -406,7 +412,7 @@ h1, h2, p { margin: 0; }
   gap: 8px;
   height: 28px;
   padding: 0 24px;
-  font-size: clamp(13px, .92vw, 16px);
+  font-size: var(--tab-size);
   font-weight: 520;
   letter-spacing: -.025em;
 }
@@ -480,12 +486,12 @@ h1, h2, p { margin: 0; }
 }
 .editor-tools .icon-button { width: 30px; height: 30px; border-radius: 6px; }
 .editor-tools .icon-button svg { width: 16px; height: 16px; }
-.editor-tools .icon-button b { font-family: Georgia, serif; font-size: 17px; }
+.editor-tools .icon-button b { font-family: Georgia, serif; font-size: 1.18em; }
 .editor-tools .icon-button:disabled, .heading-control select:disabled { color: var(--disabled); }
 .font-size-controls { display: flex; gap: 5px; margin-inline-start: auto; }
 .font-size-controls button { font-weight: 650; line-height: 1; }
-.font-size-decrease { font-size: 13px; }
-.font-size-increase { font-size: 20px; }
+.font-size-decrease { font-size: .9em; }
+.font-size-increase { font-size: 1.39em; }
 .heading-control { display: inline-flex; position: relative; align-items: center; }
 .heading-control select {
   appearance: none;
@@ -599,10 +605,12 @@ h1, h2, p { margin: 0; }
   border: 1px solid var(--rule);
   border-radius: var(--panel-radius);
   background: var(--surface);
+  /* The link dialog sits inside the smaller editor toolbar; keep both dialogs the same size. */
+  font-size: var(--ui-size);
 }
 .create-dialog::backdrop { background: var(--backdrop); }
-.create-dialog h2 { margin-bottom: 17px; font-size: 21px; }
-.create-dialog label { display: block; margin-bottom: 6px; font-size: 14px; }
+.create-dialog h2 { margin-bottom: 17px; font-size: 1.3125em; }
+.create-dialog label { display: block; margin-bottom: 6px; font-size: .875em; }
 .create-dialog input {
   width: 100%;
   padding: 9px 10px;
@@ -610,7 +618,7 @@ h1, h2, p { margin: 0; }
   border: 1px solid var(--rule);
   border-radius: 6px;
 }
-.create-dialog p { margin-top: 8px; font-size: 14px; }
+.create-dialog p { margin-top: 8px; font-size: .875em; }
 .dialog-actions { margin-top: 18px; display: flex; justify-content: end; gap: 8px; }
 .link-dialog input + label { margin-top: 12px; }
 .asset-file { display: grid; justify-items: start; gap: 12px; padding: 20px; overflow-wrap: anywhere; }
@@ -661,11 +669,19 @@ h1, h2, p { margin: 0; }
   min-height: 0;
   overflow: auto;
 }
-.symbol-list button { font-size: 18px; }
+.symbol-list button { font-size: 1.125em; }
+
+/* iOS Safari zooms the page when a text field under 16px gets focus. */
+@media (pointer: coarse) {
+  :root { --code-size: max(1rem, 16px); }
+  input, select, textarea { font-size: max(1em, 16px); }
+}
 
 @media (max-width: 900px) {
   .app { min-height: 360px; }
-  .topbar { gap: 12px; height: 54px; }
+  /* Give the file name its own row so the actions never squeeze it out. */
+  .topbar { height: auto; flex-wrap: wrap; gap: 6px 12px; padding-block: 8px; }
+  .topbar .breadcrumbs { order: 1; flex-basis: 100%; }
   .topbar .topbar-rule { height: 26px; }
   .compact-nav {
     display: flex;
@@ -693,26 +709,23 @@ h1, h2, p { margin: 0; }
   .preview-pane { margin-block-start: 0; }
 }
 
-@media (max-width: 540px) {
-  .topbar { padding-inline: 11px; gap: 10px; }
+/* Phones: compact actions so the wordmark and actions share one row down to 340px. */
+@media (max-width: 640px) {
+  .topbar { --wordmark-size: 1.5rem; gap: 6px 10px; padding-inline: 11px; }
   .topbar > .topbar-rule, .top-actions > .topbar-rule,
   .topbar:not(.topbar-with-folder) .breadcrumbs > .breadcrumb-project,
   .topbar:not(.topbar-with-folder) .breadcrumbs > .breadcrumb-project + svg { display: none; }
-  .topbar-with-folder { height: auto; flex-wrap: wrap; row-gap: 6px; padding-block: 8px; }
-  .topbar-with-folder .breadcrumbs { order: 1; flex-basis: 100%; }
   .top-actions { gap: 6px; }
-  .top-actions .compile-button { min-width: auto; min-height: 38px; padding-inline: 10px; }
-  .export-button { min-height: 38px; gap: 5px; padding-inline: 8px; }
+  .top-actions :is(.compile-button, .outline-button) { min-width: auto; min-height: 38px; padding-inline: 10px; }
+  .export-button { width: 38px; min-height: 38px; padding: 0; justify-content: center; }
+  .export-button :is(.export-label, .export-caret) { display: none; }
   .theme-button { width: 38px; height: 38px; }
-  .export-button .export-icon { display: none; }
 }
 
 @media (max-width: 360px) {
-  .topbar { height: auto; flex-wrap: wrap; row-gap: 6px; padding-block: 8px; }
-  .topbar .breadcrumbs { order: 1; flex-basis: 100%; }
-  .export-button { width: 38px; justify-content: center; }
-  .export-button .export-icon { display: block; }
-  .export-button :is(.export-label, .export-caret) { display: none; }
+  .topbar { --wordmark-size: 1.25rem; gap: 6px 8px; padding-inline: 8px; }
+  .top-actions { gap: 4px; }
+  .top-actions :is(.compile-button, .outline-button) { padding-inline: 8px; }
 }
 
 .compile-log {

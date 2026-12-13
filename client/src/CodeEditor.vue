@@ -37,7 +37,7 @@ let editor
 function fontTheme(offset) {
   if (!fontThemes.has(offset)) {
     fontThemes.set(offset, EditorView.theme({
-      '.cm-scroller': { fontSize: 'calc(clamp(13px, .9vw, 15.5px) + ' + offset + 'px)' },
+      '.cm-scroller': { fontSize: 'calc(var(--code-size) + ' + offset + 'px)' },
     }))
   }
   return fontThemes.get(offset)
