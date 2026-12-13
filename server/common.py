@@ -10,6 +10,7 @@ MAX_FILES = 24
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,79}")
 IDENT = re.compile(r"[a-z][a-z0-9-]{0,39}")
 
+
 def atomic_bytes(path, data):
     temp = path.with_name(f".{uuid4().hex}.tmp")
     try:
@@ -18,16 +19,26 @@ def atomic_bytes(path, data):
     finally:
         temp.unlink(missing_ok=True)
 
+
 def atomic_json(path, data):
     atomic_bytes(path, json.dumps(data, ensure_ascii=False).encode())
+
 
 def validate_project(project):
     if not isinstance(project, dict):
         raise ValueError("Expected a project object.")
     revision, files, folders = (project.get(k) for k in ("revision", "files", "folders"))
-    if type(revision) is not int or revision < 0 or not isinstance(files, list) or not 0 < len(files) <= MAX_FILES or not isinstance(folders, list) or len(folders) > MAX_FILES:
+    if (
+        type(revision) is not int
+        or revision < 0
+        or not isinstance(files, list)
+        or not 0 < len(files) <= MAX_FILES
+        or not isinstance(folders, list)
+        or len(folders) > MAX_FILES
+    ):
         raise ValueError("Invalid revision or project size (1–24 files, up to 24 folders).")
     ids, folder_ids, paths, clean_folders, clean_files = set(), set(), set(), [], []
+
     def validate_entry(entry):
         if not isinstance(entry, dict):
             raise ValueError("Invalid project entry.")
@@ -38,6 +49,7 @@ def validate_project(project):
             raise ValueError("Names must be 1–80 letters, numbers, spaces, dots, hyphens or underscores.")
         ids.add(i)
         return i, name
+
     for entry in folders:
         i, name = validate_entry(entry)
         path = (None, name.lower())
@@ -49,7 +61,11 @@ def validate_project(project):
     for entry in files:
         i, name = validate_entry(entry)
         folder, source = entry.get("folderId"), entry.get("source")
-        if (folder is not None and (not isinstance(folder, str) or folder not in folder_ids)) or not isinstance(source, str) or "\x00" in source:
+        if (
+            (folder is not None and (not isinstance(folder, str) or folder not in folder_ids))
+            or not isinstance(source, str)
+            or "\x00" in source
+        ):
             raise ValueError("Invalid folder or text file.")
         path = (folder, name.lower())
         if path in paths:

@@ -336,7 +336,8 @@ function createEntry() {
 </script>
 
 <template>
-  <div class="app" @keydown.ctrl.enter.prevent="compile" @keydown.meta.enter.prevent="compile" @keydown.ctrl.s.prevent="saveProject" @keydown.meta.s.prevent="saveProject">
+  <div class="app" @keydown.ctrl.enter.prevent="compile" @keydown.meta.enter.prevent="compile"
+    @keydown.ctrl.s.prevent="saveProject" @keydown.meta.s.prevent="saveProject">
     <header class="topbar" :class="{ 'topbar-with-folder': activeFolder }">
       <div class="wordmark">HomeTeX</div>
       <span class="topbar-rule"></span>

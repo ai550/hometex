@@ -11,7 +11,15 @@ from common import MAX_LOG, MAX_PDF, MAX_REQUEST, atomic_bytes, atomic_json, val
 
 SPOOL = Path(os.environ.get("HOMETEX_SPOOL", "/spool"))
 WORK = Path(os.environ.get("HOMETEX_WORK", "/tmp"))
-ENGINE = ["pdflatex", "-no-shell-escape", "-halt-on-error", "-file-line-error", "-interaction=nonstopmode", "-jobname=hometex-build"]
+ENGINE = [
+    "pdflatex",
+    "-no-shell-escape",
+    "-halt-on-error",
+    "-file-line-error",
+    "-interaction=nonstopmode",
+    "-jobname=hometex-build",
+]
+
 
 def compile_tex(project):
     with tempfile.TemporaryDirectory(prefix="hometex-", dir=WORK) as temp:
@@ -27,18 +35,28 @@ def compile_tex(project):
             parent = source_path / folder_names[file["folderId"]] if "folderId" in file else source_path
             (parent / file["name"]).write_text(file["source"], encoding="utf-8")
         env = {
-            "PATH": "/usr/bin:/bin", "HOME": str(work), "TMPDIR": str(work),
-            "TEXMFVAR": str(work / "texmf-var"), "TEXMFCONFIG": str(work / "texmf-config"),
+            "PATH": "/usr/bin:/bin",
+            "HOME": str(work),
+            "TMPDIR": str(work),
+            "TEXMFVAR": str(work / "texmf-var"),
+            "TEXMFCONFIG": str(work / "texmf-config"),
             "TEXMFOUTPUT": str(result_path),
-            "openin_any": "p", "openout_any": "p", "shell_escape": "f",
+            "openin_any": "p",
+            "openout_any": "p",
+            "shell_escape": "f",
         }
         with (work / "compile.log").open("w+b") as output:
             try:
                 # The single worker process applies these limits before launching TeX.
                 result = subprocess.run(
                     [*ENGINE, "-output-directory=" + str(result_path), "./" + project["files"][0]["name"]],
-                    cwd=source_path, env=env, stdin=subprocess.DEVNULL,
-                    stdout=output, stderr=subprocess.STDOUT, timeout=18, check=False,
+                    cwd=source_path,
+                    env=env,
+                    stdin=subprocess.DEVNULL,
+                    stdout=output,
+                    stderr=subprocess.STDOUT,
+                    timeout=18,
+                    check=False,
                 )
                 status = result.returncode
                 fallback = "No PDF produced. HomeTeX currently runs one pdfLaTeX pass."
@@ -58,6 +76,7 @@ def compile_tex(project):
                 return {"ok": True, "log": log}, pdf
             fallback = "The PDF is invalid or exceeds 8 MiB."
         return {"ok": False, "log": f"{fallback}\n\n{log}".strip()}, None
+
 
 def run_job(job):
     request = job / "request.json"
@@ -84,6 +103,7 @@ def run_job(job):
         # A canceled/timed-out request may already have been removed.
         pass
 
+
 def main():
     resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_PDF, MAX_PDF))
     resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
@@ -93,6 +113,7 @@ def main():
             if re.fullmatch(r"[0-9a-f]{32}", job.name) and job.is_dir():
                 run_job(job)
         time.sleep(0.15)
+
 
 if __name__ == "__main__":
     main()
