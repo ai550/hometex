@@ -148,9 +148,9 @@ h1, h2, p { margin: 0; }
 .icon-button:hover:not(:disabled) { background: var(--hover); }
 .icon-button svg { width: var(--icon-size); height: var(--icon-size); }
 .icon-button:disabled { color: var(--disabled); }
-.theme-button { width: 42px; height: 42px; }
+.theme-button, .sign-out-button { width: 42px; height: 42px; }
 .theme-button[aria-expanded="true"] { background: var(--hover); }
-.theme-button svg { width: 18px; height: 18px; }
+:is(.theme-button, .sign-out-button) svg { width: 18px; height: 18px; }
 .action-dropdown { position: relative; z-index: 10; }
 .export-button {
   display: flex;
@@ -598,6 +598,7 @@ h1, h2, p { margin: 0; }
 .preview-message a { color: inherit; }
 
 .compact-nav { display: none; }
+.compact-sign-out { display: none; }
 
 .create-dialog {
   width: min(390px, calc(100vw - 32px));
@@ -621,6 +622,12 @@ h1, h2, p { margin: 0; }
 .create-dialog p { margin-top: 8px; font-size: .875em; }
 .dialog-actions { margin-top: 18px; display: flex; justify-content: end; gap: 8px; }
 .link-dialog input + label { margin-top: 12px; }
+.login-dialog input + label { margin-top: 12px; }
+.login-dialog .dialog-actions .compile-button { width: 100%; }
+.login-wordmark { margin-bottom: 14px; }
+.login-dialog .login-notice { margin: -8px 0 14px; }
+/* Before anything has loaded, hide the sample workspace; after a session ends, keep the user's work visible. */
+.login-dialog.login-cover::backdrop { background: var(--paper); }
 .asset-file { display: grid; justify-items: start; gap: 12px; padding: 20px; overflow-wrap: anywhere; }
 
 .symbol-drawer { position: relative; display: grid; flex: none; grid-template-rows: 1fr; }
@@ -699,6 +706,7 @@ h1, h2, p { margin: 0; }
     font-weight: 560;
   }
   .compact-nav button[aria-pressed="true"] { border-color: var(--rule); background: var(--hover); }
+  .compact-nav { position: relative; }
   .workspace { grid-template-columns: minmax(0, 1fr); grid-template-areas: "pane"; }
   .workspace :is(.sidebar, .editor-pane, .preview-pane) { display: none; grid-area: pane; }
   .panel-divider { display: none; }
@@ -719,7 +727,21 @@ h1, h2, p { margin: 0; }
   .top-actions :is(.compile-button, .outline-button) { min-width: auto; min-height: 38px; padding-inline: 10px; }
   .export-button { width: 38px; min-height: 38px; padding: 0; justify-content: center; }
   .export-button :is(.export-label, .export-caret) { display: none; }
-  .theme-button { width: 38px; height: 38px; }
+  .theme-button, .sign-out-button { width: 38px; height: 38px; }
+  /* Sign out moves to the free end of the view switcher, so the top bar keeps one row of actions. */
+  .top-actions .sign-out-button { display: none; }
+  .compact-nav .compact-sign-out {
+    display: inline-grid;
+    position: absolute;
+    inset-inline-end: 8px;
+    top: 50%;
+    translate: 0 -50%;
+    width: 36px;
+    height: 36px;
+    min-height: 0;
+    padding: 0;
+    border-color: var(--control-border);
+  }
 }
 
 @media (max-width: 360px) {

@@ -11,5 +11,12 @@
 !client/src/**
 !server
 !server/common.py
-!server/web.py
+!server/manage.py
+!server/requirements.txt
+!server/hometex
+!server/hometex/**
+!server/editor
+!server/editor/**
+**/__pycache__
 !server/worker.py
+server/editor/tests.py

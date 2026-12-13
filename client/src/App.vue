@@ -1,16 +1,17 @@
 <script setup>
-import { ChevronDown, ChevronRight, ChevronUp, File, FilePlus, FileText, Folder, FolderOpen, FolderPlus, Plus } from '@lucide/vue'
+import { ChevronDown, ChevronRight, ChevronUp, File, FilePlus, FileText, Folder, FolderOpen, FolderPlus, LogOut, Plus } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ActionDropdown from './ActionDropdown.vue'
 import CodeEditor from './CodeEditor.vue'
 import ExportMenu from './ExportMenu.vue'
+import LoginView from './LoginView.vue'
 import ThemeMenu from './ThemeMenu.vue'
 import ResizeHandle from './ResizeHandle.vue'
 import OutlineTree from './OutlineTree.vue'
 import PanelDivider from './PanelDivider.vue'
 import PreviewPane from './PreviewPane.vue'
 import { getOutline } from './preview.js'
-import { requestJson, pdfObjectUrl } from './serverApi.js'
+import { AuthRequiredError, getSession, logout, pdfObjectUrl, requestJson } from './serverApi.js'
 import { assetFile, bibliographyFile, mainFile } from './sample.js'
 
 const files = ref([mainFile, bibliographyFile, assetFile].map((file) => ({ ...file })))
@@ -41,6 +42,10 @@ const status = ref('')
 const compileGlow = ref('')
 const glowDuration = 1000
 let compileVersion = 0
+const username = ref('')
+const loginOpen = ref(false)
+const loginNotice = ref('')
+let afterLogin = null
 let glowTimer
 let revealTimer
 
@@ -97,7 +102,7 @@ onMounted(() => {
   })
   workspaceObserver.observe(workspace.value)
   window.addEventListener('beforeunload', warnUnsaved)
-  loadProject()
+  startSession()
 })
 
 onBeforeUnmount(() => {
@@ -172,6 +177,55 @@ function snapshot() {
   }
 }
 
+async function startSession() {
+  try {
+    const user = await getSession()
+    if (!user) {
+      requireLogin(loadProject)
+      return
+    }
+    username.value = user.username
+    loadProject()
+  } catch (error) {
+    saveNotice.value = 'Could not load project: ' + error.message
+  }
+}
+
+function requireLogin(retry, notice = '') {
+  afterLogin = retry
+  loginNotice.value = notice
+  if (!projectReady.value) saveNotice.value = 'Sign in to open your project.'
+  loginOpen.value = true
+}
+
+function onSignedIn(user) {
+  loginOpen.value = false
+  // Someone else signed in after the session ended: never send them the previous account's edits.
+  if (username.value && username.value !== user.username) {
+    dirty.value = false
+    window.location.reload()
+    return
+  }
+  username.value = user.username
+  const retry = afterLogin
+  afterLogin = null
+  retry?.()
+}
+
+async function signOut() {
+  if (dirty.value && !window.confirm('You have unsaved changes. Sign out anyway?')) return
+  try {
+    await logout()
+  } catch (error) {
+    if (!(error instanceof AuthRequiredError)) {
+      saveNotice.value = 'Sign out failed: ' + error.message
+      return
+    }
+  }
+  dirty.value = false
+  window.location.reload()
+}
+
 async function loadProject() {
   try {
     const { project } = await requestJson('/api/project')
@@ -186,7 +240,8 @@ async function loadProject() {
     projectReady.value = true
     saveNotice.value = project ? 'Saved on this server' : 'Sample project'
   } catch (error) {
-    saveNotice.value = 'Could not load project: ' + error.message
+    if (error instanceof AuthRequiredError) requireLogin(loadProject)
+    else saveNotice.value = 'Could not load project: ' + error.message
   }
 }
 
@@ -201,7 +256,12 @@ async function saveProject() {
     dirty.value = editedWhileSaving
     saveNotice.value = editedWhileSaving ? 'Unsaved changes' : 'Saved on this server'
   } catch (error) {
-    saveNotice.value = 'Save failed: ' + error.message
+    if (error instanceof AuthRequiredError) {
+      saveNotice.value = 'Unsaved changes'
+      requireLogin(saveProject, 'Your session ended. Sign in again to save your changes.')
+    } else {
+      saveNotice.value = 'Save failed: ' + error.message
+    }
   } finally {
     saving.value = false
   }
@@ -257,6 +317,11 @@ async function compileDocument(revealAt) {
   try {
     result = await requestJson('/api/compile', { method: 'POST', body: JSON.stringify(snapshot()) })
   } catch (error) {
+    if (error instanceof AuthRequiredError) {
+      compiling.value = false
+      requireLogin(compile, 'Your session ended. Sign in again to compile.')
+      return
+    }
     result = { ok: false, log: error.message }
   }
   if (version !== compileVersion) return
@@ -360,6 +425,10 @@ function createEntry() {
         <span class="topbar-rule"></span>
         <ExportMenu :busy="!pdfUrl" @download-pdf="downloadPdf" />
         <ThemeMenu />
+        <button v-if="username" class="icon-button sign-out-button" type="button" :aria-label="'Sign out ' + username"
+          :title="'Sign out ' + username" @click="signOut">
+          <LogOut aria-hidden="true" />
+        </button>
       </div>
     </header>
 
@@ -367,6 +436,10 @@ function createEntry() {
       <button v-for="view in [{ id: 'files', label: 'Files' }, { id: 'editor', label: 'Editor' }, { id: 'preview', label: 'Preview' }]"
         :key="view.id" type="button" :aria-pressed="mobilePanel === view.id" @click="mobilePanel = view.id">
         {{ view.label }}
+      </button>
+      <button v-if="username" class="icon-button sign-out-button compact-sign-out" type="button"
+        :aria-label="'Sign out ' + username" :title="'Sign out ' + username" @click="signOut">
+        <LogOut aria-hidden="true" />
       </button>
     </nav>
 
@@ -487,6 +560,7 @@ function createEntry() {
         </div>
       </form>
     </dialog>
+    <LoginView :class="{ 'login-cover': !projectReady }" :open="loginOpen" :notice="loginNotice" @signed-in="onSignedIn" />
     <span class="sr-only" role="status">{{ status }}</span>
   </div>
 </template>

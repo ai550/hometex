@@ -6,3 +6,6 @@ target-version = "py313"
 select = ["E", "F", "W", "B", "I", "UP"]
 # The formatter keeps code within line-length; long strings such as the CSP header may stay long.
 ignore = ["E501"]
+
+[lint.isort]
+known-first-party = ["common", "editor", "hometex"]
