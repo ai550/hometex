@@ -1,0 +1,17 @@
+% The classic pdfLaTeX font setup (T1 encoding, Latin Modern Type 1) and common
+% bibliography styles, so documents written for pdfLaTeX also build.
+\documentclass[12pt]{report}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{textcomp}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\begin{document}
+\chapter{Classic}
+Text \textbf{bold} \textit{italic} \textsc{caps} \texttt{mono} \textsf{sans} -- ``quotes'' \textdegree{}
+{\tiny a \scriptsize b \footnotesize c \small d \large e \Large f \LARGE g \huge h \Huge i}
+$\alpha + \beta = \int_0^1 f(x)\,dx$ \cite{knuth}
+\bibliographystyle{plain}
+\bibliography{warmup}
+\end{document}

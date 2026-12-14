@@ -19,4 +19,6 @@
 !server/editor/**
 **/__pycache__
 !server/worker.py
+!server/tectonic
+!server/tectonic/**
 server/editor/tests.py

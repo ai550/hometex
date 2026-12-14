@@ -11,14 +11,84 @@ from common import MAX_LOG, MAX_PDF, MAX_REQUEST, atomic_bytes, atomic_json, val
 
 SPOOL = Path(os.environ.get("HOMETEX_SPOOL", "/spool"))
 WORK = Path(os.environ.get("HOMETEX_WORK", "/tmp"))
-ENGINE = [
-    "pdflatex",
-    "-no-shell-escape",
-    "-halt-on-error",
-    "-file-line-error",
-    "-interaction=nonstopmode",
-    "-jobname=hometex-build",
-]
+TECTONIC = os.environ.get("HOMETEX_TECTONIC", "tectonic")
+TIMEOUT = 25
+
+
+def tectonic_command(main_name, outdir):
+    """Tectonic runs every pass (and BibTeX) itself, offline, with shell escape and other unsafe features off."""
+    return [
+        TECTONIC,
+        "--untrusted",
+        "--only-cached",
+        "--chatter",
+        "minimal",
+        "--color",
+        "never",
+        "--keep-logs",
+        "--outdir",
+        str(outdir),
+        "./" + main_name,
+    ]
+
+
+def tectonic_env(work):
+    env = {
+        "PATH": "/usr/local/bin:/usr/bin:/bin",
+        "HOME": str(work),
+        "TMPDIR": str(work),
+        "XDG_CACHE_HOME": str(work),
+    }
+    # The read-only cache made when the image was built: the only TeX files a build can use.
+    if cache := os.environ.get("TECTONIC_CACHE_DIR"):
+        env["TECTONIC_CACHE_DIR"] = cache
+    return env
+
+
+def write_sources(project, source_path):
+    folder_names = {folder["id"]: folder["name"] for folder in project["folders"]}
+    for folder in folder_names.values():
+        (source_path / folder).mkdir()
+    for file in project["files"]:
+        parent = source_path / folder_names[file["folderId"]] if "folderId" in file else source_path
+        (parent / file["name"]).write_text(file["source"], encoding="utf-8")
+
+
+def read_tail(stream):
+    """The last MAX_LOG bytes of a stream, and whether anything before them was left out."""
+    stream.seek(0, os.SEEK_END)
+    length = stream.tell()
+    stream.seek(max(0, length - MAX_LOG))
+    return stream.read(MAX_LOG), length > MAX_LOG
+
+
+def build_log(output, transcript_path):
+    """TeX's transcript (on success), then Tectonic's warnings or errors, cut to the last MAX_LOG bytes."""
+    parts, omitted = [], False
+    if transcript_path is not None and transcript_path.is_file():
+        with transcript_path.open("rb") as transcript:
+            text, cut = read_tail(transcript)
+        parts.append(text.strip())
+        omitted |= cut
+    text, cut = read_tail(output)
+    parts.append(text.strip())
+    omitted |= cut
+    data = b"\n\n".join(part for part in parts if part)
+    if len(data) > MAX_LOG:
+        data, omitted = data[-MAX_LOG:], True
+    log = data.decode("utf-8", errors="replace").strip()
+    return "[Earlier output omitted]\n" + log if omitted else log
+
+
+def read_pdf(pdf_path):
+    """The PDF's bytes, or None when it is missing, too large or not a PDF."""
+    if not pdf_path.is_file():
+        return None
+    with pdf_path.open("rb") as stream:
+        pdf = stream.read(MAX_PDF + 1)
+    if len(pdf) > MAX_PDF or not pdf.startswith(b"%PDF-"):
+        return None
+    return pdf
 
 
 def compile_tex(project):
@@ -28,53 +98,31 @@ def compile_tex(project):
         source_path.mkdir()
         result_path = work / "result"
         result_path.mkdir()
-        folder_names = {folder["id"]: folder["name"] for folder in project["folders"]}
-        for folder in folder_names.values():
-            (source_path / folder).mkdir()
-        for file in project["files"]:
-            parent = source_path / folder_names[file["folderId"]] if "folderId" in file else source_path
-            (parent / file["name"]).write_text(file["source"], encoding="utf-8")
-        env = {
-            "PATH": "/usr/bin:/bin",
-            "HOME": str(work),
-            "TMPDIR": str(work),
-            "TEXMFVAR": str(work / "texmf-var"),
-            "TEXMFCONFIG": str(work / "texmf-config"),
-            "TEXMFOUTPUT": str(result_path),
-            "openin_any": "p",
-            "openout_any": "p",
-            "shell_escape": "f",
-        }
+        write_sources(project, source_path)
+        main_name = project["files"][0]["name"]
         with (work / "compile.log").open("w+b") as output:
             try:
-                # The single worker process applies these limits before launching TeX.
+                # The single worker process applies its resource limits before launching Tectonic.
                 result = subprocess.run(
-                    [*ENGINE, "-output-directory=" + str(result_path), "./" + project["files"][0]["name"]],
+                    tectonic_command(main_name, result_path),
                     cwd=source_path,
-                    env=env,
+                    env=tectonic_env(work),
                     stdin=subprocess.DEVNULL,
                     stdout=output,
                     stderr=subprocess.STDOUT,
-                    timeout=18,
+                    timeout=TIMEOUT,
                     check=False,
                 )
-                status = result.returncode
-                fallback = "No PDF produced. HomeTeX currently runs one pdfLaTeX pass."
+                status, fallback = result.returncode, "No PDF produced."
             except subprocess.TimeoutExpired:
-                status, fallback = -1, "The build timed out after 18 seconds."
-            output.seek(0, os.SEEK_END)
-            length = output.tell()
-            output.seek(max(0, length - MAX_LOG))
-            log = output.read(MAX_LOG).decode("utf-8", errors="replace").strip()
-            if length > MAX_LOG:
-                log = "[Earlier output omitted]\n" + log
-        pdf_path = result_path / "hometex-build.pdf"
-        if status == 0 and pdf_path.is_file():
-            with pdf_path.open("rb") as stream:
-                pdf = stream.read(MAX_PDF + 1)
-            if len(pdf) <= MAX_PDF and pdf.startswith(b"%PDF-"):
+                status, fallback = -1, f"The build timed out after {TIMEOUT} seconds."
+            # On failure Tectonic's own output already holds the end of the transcript.
+            stem = Path(main_name).stem
+            log = build_log(output, result_path / (stem + ".log") if status == 0 else None)
+        if status == 0:
+            if (pdf := read_pdf(result_path / (stem + ".pdf"))) is not None:
                 return {"ok": True, "log": log}, pdf
-            fallback = "The PDF is invalid or exceeds 8 MiB."
+            fallback = "The PDF is missing, invalid or exceeds 8 MiB."
         return {"ok": False, "log": f"{fallback}\n\n{log}".strip()}, None
 
 
@@ -92,7 +140,7 @@ def run_job(job):
     except FileNotFoundError:
         if not job.exists():
             return
-        response, pdf = {"ok": False, "log": "The pdfLaTeX executable is unavailable."}, None
+        response, pdf = {"ok": False, "log": "The Tectonic executable is unavailable."}, None
     except (ValueError, RecursionError, subprocess.SubprocessError, OSError):
         response, pdf = {"ok": False, "log": "The compiler could not read or build this project."}, None
     try:

@@ -1,0 +1,123 @@
+% Built once while the compiler image is made, to cache the TeX files that
+% common documents need. The running compiler has no network, so Tectonic can
+% only use files cached here. Add a package below to make it available.
+\documentclass[11pt,a4paper]{article}
+\usepackage{fontspec}
+\usepackage[english]{babel}
+\usepackage{csquotes}
+\usepackage{microtype}
+\usepackage[margin=1in]{geometry}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{titling}
+\usepackage{setspace}
+\usepackage{parskip}
+\usepackage{enumitem}
+\usepackage[table]{xcolor}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{wrapfig}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{multirow}
+\usepackage{makecell}
+\usepackage{multicol}
+\usepackage{siunitx}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{amsthm}
+\usepackage{mathtools}
+\usepackage{bm}
+\usepackage{cancel}
+\usepackage{upgreek}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{listings}
+\usepackage{fancyvrb}
+\usepackage{url}
+\usepackage{lipsum}
+\usepackage{blindtext}
+\usepackage{appendix}
+\usepackage{tocloft}
+\usepackage{xspace}
+\usepackage{etoolbox}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,shapes,calc}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{tcolorbox}
+\usepackage{todonotes}
+\usepackage{fontawesome5}
+\usepackage[numbers]{natbib}
+\usepackage{hyperref}
+\usepackage{cleveref}
+\pagestyle{fancy}
+\newtheorem{theorem}{Theorem}
+\title{Warm-up}
+\author{HomeTeX}
+\begin{document}
+\maketitle
+\tableofcontents
+\section{Text}\label{sec:text}
+\lipsum[1] \blindtext \enquote{Quoted} \textbf{bold} \textit{italic} \textsc{Small Caps}
+\texttt{mono} \textsf{sans} \emph{emph} \underline{under} \faGithub{} \todo{note}
+{\tiny a \scriptsize b \footnotesize c \small d \large e \Large f \LARGE g \huge h \Huge i}
+See \cref{sec:text}, \url{https://example.org} and \cite{knuth}. \SI{3.5}{\metre\per\second}.
+\begin{theorem}
+$\sum_{i=1}^{n} i = \frac{n(n+1)}{2}$, $\bm{x} \in \mathbb{R}^n$, $\mathcal{L}$, $\mathfrak{g}$, $\upalpha$, $\cancel{y}$.
+\end{theorem}
+\begin{align}
+  \int_0^\infty e^{-x^2}\,dx &= \frac{\sqrt{\pi}}{2} \\
+  \begin{pmatrix} a & b \\ c & d \end{pmatrix} &\coloneqq \mathbf{M}
+\end{align}
+\begin{itemize}[noitemsep]
+  \item One
+\end{itemize}
+\begin{table}[H]
+  \centering
+  \begin{tabularx}{\linewidth}{lX}
+    \toprule \rowcolor{gray!20} \multirow{2}{*}{A} & \makecell{B} \\ \midrule & C \\ \bottomrule
+  \end{tabularx}
+  \caption{Table}
+\end{table}
+\begin{figure}[htbp]
+  \centering
+  \begin{subfigure}{0.45\linewidth}
+    \begin{tikzpicture}
+      \node[draw, rectangle] (a) {A};
+      \node[draw, circle, right=of a] (b) {B};
+      \draw[-Stealth] (a) -- (b);
+    \end{tikzpicture}
+    \caption{TikZ}
+  \end{subfigure}
+  \begin{subfigure}{0.45\linewidth}
+    \begin{tikzpicture}
+      \begin{axis}[width=\linewidth] \addplot {x^2}; \end{axis}
+    \end{tikzpicture}
+    \caption{Plot}
+  \end{subfigure}
+  \caption{Figures}
+\end{figure}
+\begin{algorithm}
+  \begin{algorithmic}
+    \State $x \gets 0$
+  \end{algorithmic}
+  \caption{Algorithm}
+\end{algorithm}
+\begin{lstlisting}[language=Python]
+print("hello")
+\end{lstlisting}
+\begin{tcolorbox}Box\end{tcolorbox}
+\begin{multicols}{2}
+\lipsum[2]
+\end{multicols}
+\bibliographystyle{plainnat}
+\bibliography{warmup}
+\begin{appendices}
+\section{Appendix}
+Text.
+\end{appendices}
+\end{document}

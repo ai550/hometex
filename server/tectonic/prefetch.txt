@@ -1,0 +1,9 @@
+^cm[a-z]*[0-9]*\.(pfb|tfm)$
+^lm[a-z0-9-]*\.(pfb|tfm|otf)$
+^latinmodern-math\.otf$
+^[a-z0-9]+-lm[a-z0-9]*\.tfm$
+^lm-[a-z0-9-]*\.enc$
+^(msam|msbm|eufm|eufb|eusm|eusb|eurm|eurb|rsfs)[0-9]*\.(pfb|tfm)$
+^(ec|tc)[a-z]{2}[0-9]{4}\.tfm$
+^sf[a-z]{2}[0-9]{4}\.pfb$
+^cm-super-[a-z0-9]+\.enc$

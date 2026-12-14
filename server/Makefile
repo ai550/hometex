@@ -47,12 +47,16 @@ tests-unit: $(STAMP) ## Run the Django, DRF and validator tests
 	@tmp=$$(mktemp -d) && trap 'rm -rf "$$tmp"' EXIT && \
 		HOMETEX_DATA="$$tmp" $(BIN)/python manage.py test -v 2
 
-tests-integration: ## Build and start the Docker stack, run the smoke test, restart, check persistence
+tests-integration: ## Build and start the Docker stack, run the Tectonic and smoke tests, restart, check persistence
 	@export COMPOSE_PROJECT_NAME=$(TEST_PROJECT) HOMETEX_PORT=$(TEST_PORT) HOMETEX_PASSWORD=$(TEST_PASSWORD) \
 		HOMETEX_TEST_URL=http://127.0.0.1:$(TEST_PORT); \
 	trap 'status=$$?; [ $$status -eq 0 ] || $(COMPOSE) logs --no-color; $(COMPOSE) down -v --remove-orphans; exit $$status' EXIT; \
 	set -e; \
 	$(COMPOSE) up -d --build --wait; \
+	docker run --rm --read-only --network none --user 10001:10001 --cap-drop ALL \
+		--tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m -w /app \
+		-v "$(CURDIR)/test_worker.py:/app/test_worker.py:ro" \
+		$(TEST_PROJECT)-compiler python -m unittest -v test_worker; \
 	../.github/scripts/wait-for-hometex.sh; \
 	$(PYTHON) smoke.py; \
 	$(COMPOSE) restart; \

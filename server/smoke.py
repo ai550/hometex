@@ -78,7 +78,7 @@ def main():
     result = session.request("/api/compile", method="POST", body=project)
     assert result["ok"], result.get("log")
     assert base64.b64decode(result["pdf"]).startswith(b"%PDF-")
-    assert "greeting.tex" in result["log"]
+    assert "(greeting" in result["log"], result["log"]
     broken = {
         **project,
         "files": [
