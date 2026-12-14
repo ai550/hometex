@@ -36,7 +36,8 @@ class Session:
         try:
             with self.opener.open(req, timeout=45) as res:
                 assert res.status == expected, (res.status, path)
-                return json.loads(res.read())
+                content = res.read()
+                return json.loads(content) if content else None
         except urllib.error.HTTPError as exc:
             if exc.code != expected:
                 raise AssertionError((path, exc.code, exc.read().decode(errors="replace"))) from exc
@@ -48,33 +49,58 @@ class Session:
         return self.request("/api/auth/login", "POST", {"username": USERNAME, "password": password}, expected=expected)
 
 
+WORKSPACE = "Smoke test workspace"
+PROJECT = "Smoke test project"
+
+
+def find(items, name):
+    return next((item for item in items if item["name"] == name), None)
+
+
 def main():
     anonymous = Session()
-    anonymous.request("/api/project", expected=401)
+    anonymous.request("/api/workspaces", expected=401)
     assert "error" in anonymous.sign_in(password=PASSWORD + "-wrong", expected=400)
     session = Session()
     assert session.sign_in()["user"] == {"username": USERNAME}
-    previous = session.request("/api/project")["project"]
+    workspace = find(session.request("/api/workspaces")["workspaces"], WORKSPACE)
     if "--check-persisted" in sys.argv:
-        assert previous is not None
-        assert previous["files"][0]["source"] == SOURCE
-        assert previous["files"][1]["source"] == "HomeTeX integration smoke test.\n"
+        assert workspace is not None and workspace["projectCount"] == 1, workspace
+        listed = find(session.request(f"/api/workspaces/{workspace['id']}")["projects"], PROJECT)
+        content = session.request(f"/api/projects/{listed['id']}")["project"]["content"]
+        assert content["files"][0]["source"] == SOURCE
+        assert content["files"][1]["source"] == "HomeTeX integration smoke test.\n"
         print("Workspace contents survived restart.")
         return
-    assert previous is None, "Refusing to run against a nonempty workspace."
+    assert workspace is None, "Refusing to run against an account that already has the smoke test workspace."
+
+    workspace = session.request("/api/workspaces", method="POST", body={"name": WORKSPACE}, expected=201)
+    session.request("/api/workspaces", method="POST", body={"name": WORKSPACE.upper()}, expected=400)
+    projects = f"/api/workspaces/{workspace['id']}/projects"
+    created = session.request(projects, method="POST", body={"name": "Scratch"}, expected=201)
+    renamed = session.request(f"/api/projects/{created['id']}", method="PATCH", body={"name": PROJECT})
+    assert renamed["name"] == PROJECT, renamed
+    detail = session.request(f"/api/projects/{created['id']}")["project"]
+    assert detail["workspace"] == {"id": workspace["id"], "name": WORKSPACE}, detail
+    assert detail["content"]["revision"] == 1 and "\\maketitle" in detail["content"]["files"][0]["source"]
+    throwaway = session.request(projects, method="POST", body={"name": "Throwaway"}, expected=201)
+    session.request(f"/api/projects/{throwaway['id']}", method="DELETE", expected=204)
+    session.request(f"/api/projects/{throwaway['id']}", expected=404)
+
+    content_url = f"/api/projects/{created['id']}/content"
     project = {
-        "revision": 0,
+        "revision": 1,
         "files": [
             {"id": "main", "name": "Main.tex", "source": SOURCE},
             {"id": "greeting", "name": "greeting.tex", "source": "HomeTeX integration smoke test.\n"},
         ],
         "folders": [],
     }
-    save = session.request("/api/project", method="PUT", body=project)
-    assert save["revision"] == 1, save
-    session.request("/api/project", method="PUT", body=project, expected=409)
-    project["revision"] = 1
-    assert session.request("/api/project")["project"] == project
+    save = session.request(content_url, method="PUT", body=project)
+    assert save["revision"] == 2, save
+    session.request(content_url, method="PUT", body=project, expected=409)
+    project["revision"] = 2
+    assert session.request(f"/api/projects/{created['id']}")["project"]["content"] == project
     result = session.request("/api/compile", method="POST", body=project)
     assert result["ok"], result.get("log")
     assert base64.b64decode(result["pdf"]).startswith(b"%PDF-")
@@ -87,10 +113,10 @@ def main():
     }
     failure = session.request("/api/compile", method="POST", body=broken)
     assert not failure["ok"] and failure["log"] and "pdf" not in failure, failure
-    assert session.request("/api/project")["project"] == project
+    assert session.request(f"/api/projects/{created['id']}")["project"]["content"] == project
     session.request("/api/auth/logout", method="POST")
-    session.request("/api/project", expected=401)
-    print("Sign-in, save/load, stale revision, real PDF, failed-build logs and sign-out passed.")
+    session.request("/api/workspaces", expected=401)
+    print("Sign-in, workspaces, projects, save/load, stale revision, real PDF, failed-build logs and sign-out passed.")
 
 
 if __name__ == "__main__":

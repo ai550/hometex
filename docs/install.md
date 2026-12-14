@@ -1,6 +1,6 @@
 # Install HomeTeX on a home server
 
-This preview gives each account one private, text-only workspace with server-side PDF builds. It does not yet support several projects per account, file uploads or Markdown/HTML export. You can create more TeX text files, and a .bib file, and include them from the main file.
+This preview gives each account private, text-only workspaces with server-side PDF builds. A workspace holds projects, and each project is one TeX document with its supporting files: create more TeX text files, and a .bib file, and include them from the main file. After signing in you see your workspaces; open one to see its projects, and open a project to edit and compile it. Workspaces and projects can be created, renamed and deleted from those pages; deleting one removes everything in it. File uploads and Markdown/HTML export are not supported yet.
 
 Builds use [Tectonic](https://tectonic-typesetting.github.io/), which runs as many passes as a document needs and runs BibTeX itself. An internet connection is needed to build the container images initially; the running compiler has no network access. So while the image is built, Tectonic caches the TeX packages and fonts that common documents use (the files in server/tectonic list them), and a build can use only those. If a document needs a package that is not cached, the build log says the file was not found: add a `\usepackage` line for it to server/tectonic/warmup.tex and rebuild the image.
 
@@ -24,7 +24,7 @@ Then open http://localhost:8787 on that device. If you need direct home-LAN brow
 
 ## Accounts
 
-Each account has its own workspace. Manage accounts from the server:
+Each account has its own workspaces, which other accounts cannot see. Manage accounts from the server:
 
 ~~~sh
 docker compose exec web python manage.py createsuperuser   # add an account
@@ -47,7 +47,9 @@ The proxy must send X-Forwarded-Proto. HOMETEX_BEHIND_TLS_PROXY also marks the s
 
 ## Upgrading from the single-password version
 
-Rebuild and start as usual. On first start the new server creates its database in the data volume, creates the hometex account from HOMETEX_PASSWORD, imports the saved project.json into that account and renames the file to project.json.imported. Then sign in with the same username and password as before.
+Rebuild and start as usual. On first start the new server creates its database in the data volume, creates the hometex account from HOMETEX_PASSWORD, imports the saved project.json into that account as the project "Imported project" in the workspace "My workspace", and renames the file to project.json.imported. Then sign in with the same username and password as before.
+
+Upgrading from a version with one project per account (before workspaces) needs no action either: on first start each account's project moves into a new workspace, "My workspace", as "Main project", with its files and revision unchanged. Rename them from the home page.
 
 ## First test
 

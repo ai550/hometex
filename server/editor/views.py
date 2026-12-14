@@ -1,7 +1,9 @@
+from django.conf import settings
 from django.contrib.auth import authenticate, login, logout
-from django.http import JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
+from rest_framework import status
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -10,7 +12,7 @@ from rest_framework.views import APIView
 
 from . import spool, store
 from .exceptions import Conflict
-from .serializers import LoginSerializer, ProjectSerializer
+from .serializers import LoginSerializer, NameSerializer, ProjectSerializer
 
 
 def user_payload(user):
@@ -48,15 +50,86 @@ class LogoutView(APIView):
         return Response({"user": None})
 
 
-class ProjectView(APIView):
-    def get(self, request):
-        return Response({"project": store.to_payload(store.project_for(request.user))})
+def read_name(request):
+    data = NameSerializer(data=request.data)
+    if not data.is_valid():
+        errors = data.errors.get("name") or ["Enter a name."]
+        raise ValidationError(str(errors[0]))
+    return data.validated_data["name"]
 
-    def put(self, request):
+
+def named(save, kind, name):
+    try:
+        return save()
+    except store.DuplicateName as error:
+        raise ValidationError(f"A {kind} named \u201c{name}\u201d already exists.") from error
+
+
+def get_workspace(request, pk):
+    if (workspace := store.workspace_for(request.user, pk)) is None:
+        raise NotFound("This workspace no longer exists.")
+    return workspace
+
+
+def get_project(request, pk):
+    if (project := store.project_for(request.user, pk)) is None:
+        raise NotFound("This project no longer exists.")
+    return project
+
+
+class WorkspaceListView(APIView):
+    def get(self, request):
+        return Response({"workspaces": store.workspace_summaries(request.user)})
+
+    def post(self, request):
+        name = read_name(request)
+        workspace = named(lambda: store.create_workspace(request.user, name), "workspace", name)
+        return Response(store.workspace_summary(workspace), status=status.HTTP_201_CREATED)
+
+
+class WorkspaceView(APIView):
+    def get(self, request, pk):
+        return Response(store.workspace_detail(get_workspace(request, pk)))
+
+    def patch(self, request, pk):
+        workspace = get_workspace(request, pk)
+        name = read_name(request)
+        return Response(store.workspace_summary(named(lambda: store.rename(workspace, name), "workspace", name)))
+
+    def delete(self, request, pk):
+        get_workspace(request, pk).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class WorkspaceProjectsView(APIView):
+    def post(self, request, pk):
+        workspace = get_workspace(request, pk)
+        name = read_name(request)
+        project = named(lambda: store.create_project(workspace, name), "project", name)
+        return Response(store.project_summary(project), status=status.HTTP_201_CREATED)
+
+
+class ProjectView(APIView):
+    def get(self, request, pk):
+        return Response({"project": store.project_detail(get_project(request, pk))})
+
+    def patch(self, request, pk):
+        project = get_project(request, pk)
+        name = read_name(request)
+        return Response(store.project_summary(named(lambda: store.rename(project, name), "project", name)))
+
+    def delete(self, request, pk):
+        get_project(request, pk).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class ProjectContentView(APIView):
+    def put(self, request, pk):
+        project = get_project(request, pk)
         data = ProjectSerializer(data=request.data)
         data.is_valid(raise_exception=True)
         try:
-            revision = store.save(store.project_for(request.user), data.validated_data)
+            revision = store.save(project, data.validated_data)
         except store.StaleRevision as error:
             raise Conflict("Another tab saved this project. Copy any unsaved edits before reloading.") from error
         return Response({"revision": revision})
@@ -74,6 +147,14 @@ class ApiNotFound(APIView):
 
     def initial(self, request, *args, **kwargs):
         raise NotFound("Not found.")
+
+
+def single_page_app(request):
+    """The client's index.html for its own routes, such as /workspaces/3, so a reload finds the page."""
+    index = settings.STATIC / "index.html"
+    if not index.is_file():
+        raise Http404
+    return HttpResponse(index.read_bytes(), content_type="text/html; charset=utf-8")
 
 
 def csrf_failure(request, reason=""):

@@ -34,9 +34,9 @@ class Command(BaseCommand):
         )
         if owner is None:
             raise CommandError(f"Found {legacy} but no account to import it into.")
-        project = store.project_for(owner)
+        project = store.legacy_import_project(owner)
         if project.files.exists():
-            self.stderr.write(f"{legacy} was not imported: '{owner}' already has a project.")
+            self.stderr.write(f"{legacy} was not imported: '{owner}' already has the project it would go into.")
             return
         raw = legacy.read_bytes()
         if len(raw) > MAX_REQUEST:
@@ -47,4 +47,4 @@ class Command(BaseCommand):
             raise CommandError(f"{legacy} is not a valid project: {error}") from error
         store.import_legacy(project, data)
         legacy.rename(legacy.with_name("project.json.imported"))
-        self.stdout.write(f"Imported {legacy} into the account '{owner}'.")
+        self.stdout.write(f"Imported {legacy} into '{project.workspace.name}' / '{project.name}' for '{owner}'.")
