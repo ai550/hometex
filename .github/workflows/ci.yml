@@ -131,6 +131,13 @@ jobs:
             compiler.cache-from=type=gha,scope=compiler
             compiler.tags=hometex-ci-compiler
 
+      - name: Compile mock .tex projects with the real Tectonic, offline, in the compiler image
+        run: >-
+          docker run --rm --read-only --network none --user 10001:10001 --cap-drop ALL
+          --tmpfs /tmp:rw,noexec,nosuid,nodev,size=128m -w /app
+          -v "$PWD/server/test_worker.py:/app/test_worker.py:ro"
+          hometex-ci-compiler python -m unittest -v test_worker
+
       - name: Start HomeTeX
         run: |
           docker compose up -d --no-build --wait

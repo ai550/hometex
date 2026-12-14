@@ -1,6 +1,8 @@
 # Install HomeTeX on a home server
 
-This preview gives each account one private, text-only workspace with server-side PDF builds. It does not yet support several projects per account, file uploads, Markdown/HTML export, or automatic bibliography/multiple-pass builds. You can create a second TeX text file and include it from the main file. An internet connection is needed to build the container images initially; the running compiler has no network access.
+This preview gives each account one private, text-only workspace with server-side PDF builds. It does not yet support several projects per account, file uploads or Markdown/HTML export. You can create more TeX text files, and a .bib file, and include them from the main file.
+
+Builds use [Tectonic](https://tectonic-typesetting.github.io/), which runs as many passes as a document needs and runs BibTeX itself. An internet connection is needed to build the container images initially; the running compiler has no network access. So while the image is built, Tectonic caches the TeX packages and fonts that common documents use (the files in server/tectonic list them), and a build can use only those. If a document needs a package that is not cached, the build log says the file was not found: add a `\usepackage` line for it to server/tectonic/warmup.tex and rebuild the image.
 
 ## Start on the server
 
@@ -58,4 +60,4 @@ Accounts and sources are in a SQLite database in the Compose data volume. Back u
 
 ## Compiler isolation
 
-The web service and compiler run as non-root, with read-only roots and no added capabilities. The compiler has no network interface other than loopback, no host or Docker socket mounts and no access to the project data volume. The services exchange only bounded build requests and results through a separate, size-limited temporary volume. The compiler uses a per-build temporary working directory, disables TeX shell escape, limits file access and caps build time and resources. Keep these restrictions enabled. These measures reduce risk; they do not make arbitrary untrusted documents safe.
+The web service and compiler run as non-root, with read-only roots and no added capabilities. The compiler has no network interface other than loopback, no host or Docker socket mounts and no access to the project data volume. The services exchange only bounded build requests and results through a separate, size-limited temporary volume. The compiler uses a per-build temporary working directory, runs Tectonic in its untrusted mode (no shell escape) against its read-only cache, and caps build time and resources. Unlike pdfLaTeX, Tectonic can read files by absolute path; inside the compiler container that is the image's own files and the build's own request, since builds run one at a time. Keep these restrictions enabled. These measures reduce risk; they do not make arbitrary untrusted documents safe.
