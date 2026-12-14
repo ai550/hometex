@@ -21,7 +21,8 @@
     "@lucide/vue": "^1.89.0",
     "@vitejs/plugin-vue": "^6.1.1",
     "vite": "^8.4.2",
-    "vue": "^3.5.47"
+    "vue": "^3.5.47",
+    "vue-router": "^5.7.1"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

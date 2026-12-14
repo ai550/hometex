@@ -34,6 +34,9 @@
   --warning-ink: light-dark(#8c4700, #ffcc7e);
   --selection: light-dark(#c6dcfa, #3a5575);
   --scroll-thumb: light-dark(#aaa, #646f7b);
+  --danger: light-dark(#b42318, #ff9c8f);
+  --danger-hover: light-dark(#912018, #ffbab1);
+  --danger-ink: light-dark(#fff, #1d0e0c);
   /* Fluid type scale. Sizes grow smoothly from 768px to 1600px wide (the wordmark to 1730px) and
      are in rem, so they also follow the browser's font-size setting. At 1600px and wider they
      match the reviewed mockup. */
@@ -720,16 +723,14 @@ h1, h2, p { margin: 0; }
 /* Phones: compact actions so the wordmark and actions share one row down to 340px. */
 @media (max-width: 640px) {
   .topbar { --wordmark-size: 1.5rem; gap: 6px 10px; padding-inline: 11px; }
-  .topbar > .topbar-rule, .top-actions > .topbar-rule,
-  .topbar:not(.topbar-with-folder) .breadcrumbs > .breadcrumb-project,
-  .topbar:not(.topbar-with-folder) .breadcrumbs > .breadcrumb-project + svg { display: none; }
+  .topbar > .topbar-rule, .top-actions > .topbar-rule { display: none; }
   .top-actions { gap: 6px; }
   .top-actions :is(.compile-button, .outline-button) { min-width: auto; min-height: 38px; padding-inline: 10px; }
   .export-button { width: 38px; min-height: 38px; padding: 0; justify-content: center; }
   .export-button :is(.export-label, .export-caret) { display: none; }
   .theme-button, .sign-out-button { width: 38px; height: 38px; }
-  /* Sign out moves to the free end of the view switcher, so the top bar keeps one row of actions. */
-  .top-actions .sign-out-button { display: none; }
+  /* In the editor, sign out moves to the free end of the view switcher, so the top bar keeps one row of actions. */
+  .editor-topbar .top-actions .sign-out-button { display: none; }
   .compact-nav .compact-sign-out {
     display: inline-grid;
     position: absolute;
@@ -745,9 +746,10 @@ h1, h2, p { margin: 0; }
 }
 
 @media (max-width: 360px) {
-  .topbar { --wordmark-size: 1.25rem; gap: 6px 8px; padding-inline: 8px; }
+  .topbar { --wordmark-size: 1.25rem; gap: 6px; padding-inline: 7px; }
   .top-actions { gap: 4px; }
   .top-actions :is(.compile-button, .outline-button) { padding-inline: 8px; }
+  .top-actions :is(.export-button, .theme-button) { width: 36px; }
 }
 
 .compile-log {
@@ -765,3 +767,125 @@ h1, h2, p { margin: 0; }
 }
 .project-clean { color: inherit; }
 .save-button { white-space: nowrap; }
+
+/* Links that look like the top bar's text and buttons. */
+a.wordmark, .breadcrumbs a { color: inherit; text-decoration: none; }
+.breadcrumbs a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.crumb { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.breadcrumbs .crumb { flex: 0 1 auto; }
+.link-button { display: inline-flex; align-items: center; text-decoration: none; }
+
+.danger-button { border-color: var(--danger); background: var(--danger); color: var(--danger-ink); }
+.danger-button:hover { background: var(--danger-hover); }
+.confirm-dialog p { font-size: 1em; overflow-wrap: anywhere; }
+
+.page-message { padding: 24px; font-size: var(--ui-size); }
+
+/* Home and workspace pages. */
+.page { overflow: hidden; }
+.collection {
+  flex: 1;
+  overflow: auto;
+  padding: clamp(18px, 2.6vw, 44px) clamp(14px, 3vw, 56px) 48px;
+}
+.collection-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 20px;
+  max-width: 1280px;
+  margin: 0 auto 22px;
+}
+.collection-header h1 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: clamp(1.5rem, 1.2rem + .9vw, 2.125rem);
+  font-weight: 700;
+  letter-spacing: -.02em;
+}
+.collection-controls { display: flex; align-items: center; gap: 12px; }
+.view-toggle { display: flex; gap: 4px; }
+.view-toggle .icon-button { width: 38px; height: 38px; }
+.view-toggle .icon-button svg { width: 18px; height: 18px; }
+.view-toggle .icon-button[aria-pressed="true"] { border-color: var(--ink); background: var(--selected); }
+.create-button { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.create-button svg { width: 18px; height: 18px; }
+.collection-error {
+  max-width: 1280px;
+  margin: 0 auto 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--danger);
+  border-radius: 9px;
+  color: var(--danger);
+  font-weight: 580;
+}
+.collection-empty {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  max-width: 520px;
+  margin: 48px auto;
+  text-align: center;
+}
+.collection-empty h1, .collection-empty h2 { font-size: 1.3125em; }
+.collection-empty p { color: var(--muted); }
+
+.collection-items {
+  display: grid;
+  gap: 14px;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 0;
+  list-style: none;
+}
+.collection-items[data-view="grid"] { grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); }
+.collection-items[data-view="list"] { gap: 8px; }
+.collection-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  padding: 16px 12px 16px 18px;
+  border: 1px solid var(--divider);
+  border-radius: var(--panel-radius);
+  background: var(--paper);
+}
+.collection-items[data-view="grid"] .collection-item {
+  flex-direction: column;
+  align-items: stretch;
+  min-height: 150px;
+  padding: 18px;
+}
+.collection-items[data-view="list"] .collection-item { padding-block: 11px; border-radius: 10px; }
+.collection-item:hover { border-color: var(--rule); background: var(--surface); }
+.collection-item:focus-within { border-color: var(--ink); }
+.collection-icon { width: 22px; height: 22px; color: var(--muted); }
+.collection-items[data-view="grid"] .collection-icon { width: 28px; height: 28px; }
+.collection-text { display: grid; flex: 1; min-width: 0; gap: 4px; }
+.collection-items[data-view="grid"] .collection-text { align-content: end; }
+.collection-link {
+  overflow: hidden;
+  color: var(--ink);
+  font-weight: 650;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The whole card opens the item; the actions button sits above this layer. */
+.collection-link::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.collection-link:focus-visible { outline: none; }
+.collection-link:focus-visible::after { outline: 2px solid var(--focus); outline-offset: 2px; }
+.collection-meta { color: var(--muted); font-size: .875em; }
+.collection-actions { flex: none; }
+.collection-items[data-view="grid"] .collection-actions { position: absolute; inset-block-start: 12px; inset-inline-end: 12px; }
+.collection-actions:has([aria-expanded="true"]) { z-index: 20; }
+.collection-actions-button { width: 36px; height: 36px; border-color: transparent; }
+.collection-actions-button[aria-expanded="true"], .collection-item:hover .collection-actions-button { border-color: var(--control-border); }
+
+@media (max-width: 640px) {
+  .collection-header { margin-bottom: 16px; }
+  .collection-controls { width: 100%; justify-content: space-between; }
+  .collection-items[data-view="grid"] .collection-item { min-height: 120px; }
+}

@@ -8,12 +8,14 @@ from unittest import mock
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.core.management import CommandError, call_command
-from django.test import TestCase, override_settings
+from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
+from django.test import TestCase, TransactionTestCase, override_settings
 from rest_framework.test import APIClient
 
-from common import MAX_REQUEST
+from common import MAX_REQUEST, validate_project
 from editor import spool
-from editor.models import Project
+from editor.models import File, Folder, Project, Workspace
 
 PASSWORD = "correct horse battery staple"
 
@@ -38,15 +40,37 @@ class ApiTestCase(TestCase):
         self.bob = users.objects.create_user("bob", password=PASSWORD)
         self.client = APIClient()
         self.client.force_authenticate(self.alice)
+        self.workspace = Workspace.objects.create(owner=self.alice, name="Thesis")
+        self.project = Project.objects.create(workspace=self.workspace, name="Draft")
 
-    def put(self, project, client=None):
-        return (client or self.client).put("/api/project", project, format="json")
+    def as_bob(self):
+        bob = APIClient()
+        bob.force_authenticate(self.bob)
+        return bob
+
+    def content_url(self, project=None):
+        return f"/api/projects/{(project or self.project).pk}/content"
+
+    def put(self, project, client=None, target=None):
+        return (client or self.client).put(self.content_url(target), project, format="json")
+
+    def content(self, project=None):
+        return self.client.get(f"/api/projects/{(project or self.project).pk}").json()["project"]["content"]
 
 
 class AuthTests(ApiTestCase):
     def test_api_requires_sign_in(self):
         anonymous = APIClient()
-        for method, path in [("get", "/api/project"), ("put", "/api/project"), ("post", "/api/compile")]:
+        for method, path in [
+            ("get", "/api/workspaces"),
+            ("post", "/api/workspaces"),
+            ("get", f"/api/workspaces/{self.workspace.pk}"),
+            ("post", f"/api/workspaces/{self.workspace.pk}/projects"),
+            ("get", f"/api/projects/{self.project.pk}"),
+            ("delete", f"/api/projects/{self.project.pk}"),
+            ("put", self.content_url()),
+            ("post", "/api/compile"),
+        ]:
             response = getattr(anonymous, method)(path, {}, format="json")
             self.assertEqual(response.status_code, 401, path)
             self.assertEqual(response.json(), {"error": "Sign in to continue."})
@@ -65,9 +89,9 @@ class AuthTests(ApiTestCase):
         self.assertEqual(wrong.json(), {"error": "Wrong username or password."})
         ok = client.post("/api/auth/login", {"username": "alice", "password": PASSWORD}, format="json")
         self.assertEqual(ok.json(), {"user": {"username": "alice"}})
-        self.assertEqual(client.get("/api/project").status_code, 200)
+        self.assertEqual(client.get("/api/workspaces").status_code, 200)
         self.assertEqual(client.post("/api/auth/logout").status_code, 200)
-        self.assertEqual(client.get("/api/project").status_code, 401)
+        self.assertEqual(client.get("/api/workspaces").status_code, 401)
 
     def test_login_is_throttled(self):
         client = APIClient()
@@ -89,40 +113,158 @@ class AuthTests(ApiTestCase):
         self.assertEqual(response.status_code, 200)
         # A signed-in session still needs the token for writes.
         self.assertEqual(self.put(sample(), client).status_code, 403)
+        self.assertEqual(client.post("/api/workspaces", {"name": "X"}, format="json").status_code, 403)
         token = client.cookies["csrftoken"].value
-        response = client.put("/api/project", sample(), format="json", HTTP_X_CSRFTOKEN=token)
+        response = client.put(self.content_url(), sample(), format="json", HTTP_X_CSRFTOKEN=token)
         self.assertEqual(response.status_code, 200)
 
 
+class WorkspaceTests(ApiTestCase):
+    def create(self, name, client=None):
+        return (client or self.client).post("/api/workspaces", {"name": name}, format="json")
+
+    def test_lists_only_the_users_workspaces_with_counts(self):
+        Project.objects.create(workspace=self.workspace, name="Slides")
+        Workspace.objects.create(owner=self.alice, name="archive")
+        Workspace.objects.create(owner=self.bob, name="Bob's")
+        workspaces = self.client.get("/api/workspaces").json()["workspaces"]
+        self.assertEqual([(w["name"], w["projectCount"]) for w in workspaces], [("archive", 0), ("Thesis", 2)])
+        self.assertTrue(workspaces[1]["updatedAt"].endswith("Z"))
+
+    def test_create_trims_and_returns_the_workspace(self):
+        response = self.create("  Papers   2027 ")
+        self.assertEqual(response.status_code, 201)
+        created = Workspace.objects.get(name="Papers 2027")
+        self.assertEqual(response.json(), {"id": created.pk, "name": "Papers 2027"})
+        self.assertEqual(created.owner, self.alice)
+
+    def test_rejects_bad_and_duplicate_names(self):
+        cases = [
+            ({"name": "  "}, "Enter a name."),
+            ({}, "This field is required."),
+            ({"name": 7}, "Enter a name."),
+            ({"name": "x" * 81}, "Use at most 80 characters."),
+            ({"name": "a\x07b"}, "Remove the control characters from the name."),
+            ({"name": "THESIS"}, "A workspace named “THESIS” already exists."),
+        ]
+        for body, message in cases:
+            response = self.client.post("/api/workspaces", body, format="json")
+            self.assertEqual(response.status_code, 400, body)
+            self.assertEqual(response.json(), {"error": message})
+        # Another account may use the same name.
+        self.assertEqual(self.create("Thesis", self.as_bob()).status_code, 201)
+
+    def test_detail_lists_projects(self):
+        Project.objects.create(workspace=self.workspace, name="appendix")
+        response = self.client.get(f"/api/workspaces/{self.workspace.pk}").json()
+        self.assertEqual(response["workspace"], {"id": self.workspace.pk, "name": "Thesis"})
+        self.assertEqual([project["name"] for project in response["projects"]], ["appendix", "Draft"])
+
+    def test_rename(self):
+        Workspace.objects.create(owner=self.alice, name="Taken")
+        url = f"/api/workspaces/{self.workspace.pk}"
+        self.assertEqual(self.client.patch(url, {"name": "taken"}, format="json").status_code, 400)
+        response = self.client.patch(url, {"name": "Dissertation"}, format="json")
+        self.assertEqual(response.json(), {"id": self.workspace.pk, "name": "Dissertation"})
+        # Changing only the case of its own name is allowed.
+        self.assertEqual(self.client.patch(url, {"name": "dissertation"}, format="json").status_code, 200)
+
+    def test_delete_removes_projects_folders_and_files(self):
+        self.put(sample())
+        response = self.client.delete(f"/api/workspaces/{self.workspace.pk}")
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(Workspace.objects.filter(pk=self.workspace.pk).exists())
+        self.assertEqual((Project.objects.count(), Folder.objects.count(), File.objects.count()), (0, 0, 0))
+
+    def test_other_accounts_get_not_found(self):
+        bob = self.as_bob()
+        url = f"/api/workspaces/{self.workspace.pk}"
+        for response in [
+            bob.get(url),
+            bob.patch(url, {"name": "Mine"}, format="json"),
+            bob.delete(url),
+            bob.post(url + "/projects", {"name": "Mine"}, format="json"),
+        ]:
+            self.assertEqual(response.status_code, 404)
+            self.assertEqual(response.json(), {"error": "This workspace no longer exists."})
+        self.assertEqual(Workspace.objects.get(pk=self.workspace.pk).name, "Thesis")
+
+
 class ProjectTests(ApiTestCase):
-    def test_empty_project_is_null(self):
-        self.assertEqual(self.client.get("/api/project").json(), {"project": None})
+    def test_create_seeds_a_blank_article_at_revision_one(self):
+        url = f"/api/workspaces/{self.workspace.pk}/projects"
+        response = self.client.post(url, {"name": "R&D 100% {draft}"}, format="json")
+        self.assertEqual(response.status_code, 201)
+        created = response.json()
+        self.assertEqual(created["name"], "R&D 100% {draft}")
+        detail = self.client.get(f"/api/projects/{created['id']}").json()["project"]
+        self.assertEqual(detail["workspace"], {"id": self.workspace.pk, "name": "Thesis"})
+        content = detail["content"]
+        self.assertEqual(content["revision"], 1)
+        self.assertEqual(content["folders"], [])
+        [main] = content["files"]
+        self.assertEqual((main["id"], main["name"]), ("main", "Main.tex"))
+        self.assertIn("\\title{R\\&D 100\\% \\{draft\\}}", main["source"])
+        self.assertIn("\\maketitle", main["source"])
+        self.assertEqual(validate_project(content), content)
+        duplicate = self.client.post(url, {"name": "r&d 100% {DRAFT}"}, format="json")
+        self.assertEqual(duplicate.json(), {"error": "A project named “r&d 100% {DRAFT}” already exists."})
+
+    def test_project_without_files_has_null_content(self):
+        self.assertIsNone(self.content())
 
     def test_save_load_and_stale_revision(self):
         self.assertEqual(self.put(sample()).json(), {"revision": 1})
-        self.assertEqual(self.client.get("/api/project").json(), {"project": sample(revision=1)})
+        self.assertEqual(self.content(), sample(revision=1))
         stale = self.put(sample(revision=0, source="lost"))
         self.assertEqual(stale.status_code, 409)
         self.assertIn("Another tab saved this project", stale.json()["error"])
         self.assertEqual(self.put(sample(revision=1, source="new")).json(), {"revision": 2})
-        saved = self.client.get("/api/project").json()["project"]
-        self.assertEqual(saved["files"][0]["source"], "new")
+        self.assertEqual(self.content()["files"][0]["source"], "new")
+
+    def test_saving_updates_the_timestamp(self):
+        before = Project.objects.get(pk=self.project.pk).updated_at
+        self.put(sample())
+        self.assertGreater(Project.objects.get(pk=self.project.pk).updated_at, before)
+
+    def test_projects_in_one_workspace_are_independent(self):
+        other = Project.objects.create(workspace=self.workspace, name="Notes")
+        self.put(sample(source="draft"))
+        self.put(sample(source="notes"), target=other)
+        self.assertEqual(self.content()["files"][0]["source"], "draft")
+        self.assertEqual(self.content(other)["files"][0]["source"], "notes")
 
     def test_order_and_root_files_are_kept(self):
         project = sample()
         project["files"].append({"id": "notes", "name": "notes.tex", "source": ""})
         self.put(project)
-        files = self.client.get("/api/project").json()["project"]["files"]
+        files = self.content()["files"]
         self.assertEqual([file["id"] for file in files], ["main", "chapter", "notes"])
         self.assertNotIn("folderId", files[2])
 
-    def test_projects_are_per_user(self):
+    def test_rename_and_delete(self):
+        Project.objects.create(workspace=self.workspace, name="Taken")
+        url = f"/api/projects/{self.project.pk}"
+        self.assertEqual(self.client.patch(url, {"name": "TAKEN"}, format="json").status_code, 400)
+        self.assertEqual(self.client.patch(url, {"name": "Final"}, format="json").json()["name"], "Final")
         self.put(sample())
-        bob = APIClient()
-        bob.force_authenticate(self.bob)
-        self.assertEqual(bob.get("/api/project").json(), {"project": None})
-        self.assertEqual(self.put(sample(), bob).json(), {"revision": 1})
-        self.assertEqual(Project.objects.count(), 2)
+        self.assertEqual(self.client.delete(url).status_code, 204)
+        self.assertEqual(self.client.get(url).json(), {"error": "This project no longer exists."})
+        self.assertEqual((Folder.objects.count(), File.objects.count()), (0, 0))
+
+    def test_other_accounts_get_not_found(self):
+        self.put(sample())
+        bob = self.as_bob()
+        url = f"/api/projects/{self.project.pk}"
+        for response in [
+            bob.get(url),
+            bob.patch(url, {"name": "Mine"}, format="json"),
+            bob.delete(url),
+            self.put(sample(revision=1), bob),
+        ]:
+            self.assertEqual(response.status_code, 404)
+            self.assertEqual(response.json(), {"error": "This project no longer exists."})
+        self.assertEqual(self.content(), sample(revision=1))
 
     def test_validation_errors_pass_through(self):
         project = sample()
@@ -130,29 +272,76 @@ class ProjectTests(ApiTestCase):
         response = self.put(project)
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json(), {"error": "The first root file must be the main TeX document."})
-        self.assertEqual(self.client.get("/api/project").json(), {"project": None})
+        self.assertIsNone(self.content())
 
     def test_rejects_non_json_invalid_json_and_oversized_bodies(self):
-        response = self.client.put("/api/project", "revision=0", content_type="application/x-www-form-urlencoded")
+        url = self.content_url()
+        response = self.client.put(url, "revision=0", content_type="application/x-www-form-urlencoded")
         self.assertEqual(response.status_code, 415)
-        response = self.client.put("/api/project", "{nope", content_type="application/json")
+        response = self.client.put(url, "{nope", content_type="application/json")
         self.assertEqual(response.status_code, 400)
-        response = self.client.put("/api/project", " " * (MAX_REQUEST + 1), content_type="application/json")
+        response = self.client.put(url, " " * (MAX_REQUEST + 1), content_type="application/json")
         self.assertEqual(response.status_code, 413)
         self.assertEqual(response.json(), {"error": "The project exceeds the 256 KiB text limit."})
 
     def test_unknown_api_path(self):
-        response = self.client.get("/api/nothing")
-        self.assertEqual(response.status_code, 404)
-        self.assertEqual(response.json(), {"error": "Not found."})
+        for path in ["/api/nothing", "/api/projects/abc", "/api/workspaces/1/files"]:
+            response = self.client.get(path)
+            self.assertEqual(response.status_code, 404, path)
+            self.assertEqual(response.json(), {"error": "Not found."})
 
     def test_security_headers(self):
-        response = self.client.get("/api/project")
+        response = self.client.get("/api/workspaces")
         self.assertEqual(response["Cache-Control"], "no-store")
         self.assertEqual(response["Referrer-Policy"], "no-referrer")
         self.assertEqual(response["X-Content-Type-Options"], "nosniff")
         self.assertIn("script-src 'self';", response["Content-Security-Policy"])
         self.assertIn("frame-ancestors 'none'", response["Content-Security-Policy"])
+
+
+class SinglePageAppTests(TestCase):
+    def test_client_routes_get_index_html_with_security_headers(self):
+        static = Path(tempfile.mkdtemp())
+        (static / "index.html").write_text("<!doctype html><title>HomeTeX</title>")
+        with override_settings(STATIC=static):
+            for path in ["/workspaces/3", "/projects/7", "/anything/else"]:
+                response = self.client.get(path)
+                self.assertEqual(response.status_code, 200, path)
+                self.assertEqual(response.content, b"<!doctype html><title>HomeTeX</title>")
+                self.assertEqual(response["Content-Type"], "text/html; charset=utf-8")
+                self.assertIn("default-src 'self'", response["Content-Security-Policy"])
+                self.assertEqual(response["X-Frame-Options"], "DENY")
+                self.assertEqual(response["Cache-Control"], "no-store")
+            self.assertEqual(self.client.get("/api/nope").json(), {"error": "Not found."})
+
+    def test_without_a_built_client_routes_are_not_found(self):
+        with override_settings(STATIC=Path(tempfile.mkdtemp()) / "missing"):
+            self.assertEqual(self.client.get("/workspaces/3").status_code, 404)
+
+
+class MigrationTests(TransactionTestCase):
+    def test_each_accounts_project_moves_into_my_workspace(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate([("editor", "0001_initial")])
+        old_apps = executor.loader.project_state([("editor", "0001_initial")]).apps
+        user = old_apps.get_model("auth", "User").objects.create(username="carol")
+        project = old_apps.get_model("editor", "Project").objects.create(owner_id=user.pk, revision=5)
+        folder = old_apps.get_model("editor", "Folder").objects.create(
+            project=project, ident="parts", name="Parts", position=0
+        )
+        old_apps.get_model("editor", "File").objects.create(
+            project=project, folder=folder, ident="main", name="Main.tex", source="x", position=0
+        )
+
+        executor = MigrationExecutor(connection)
+        executor.loader.build_graph()
+        executor.migrate(executor.loader.graph.leaf_nodes())
+
+        [workspace] = Workspace.objects.filter(owner_id=user.pk)
+        self.assertEqual(workspace.name, "My workspace")
+        [moved] = workspace.projects.all()
+        self.assertEqual((moved.pk, moved.name, moved.revision), (project.pk, "Main project", 5))
+        self.assertEqual([(f.ident, f.folder.ident) for f in moved.files.all()], [("main", "parts")])
 
 
 class CompileTests(ApiTestCase):
@@ -238,7 +427,8 @@ class BootstrapTests(TestCase):
     def test_imports_legacy_project_once(self):
         (self.data / "project.json").write_text(json.dumps(sample(revision=7)))
         self.bootstrap()
-        project = get_user_model().objects.get().project
+        project = Project.objects.get(workspace__owner__username="hometex")
+        self.assertEqual((project.workspace.name, project.name), ("My workspace", "Imported project"))
         self.assertEqual(project.revision, 7)
         self.assertEqual([f.ident for f in project.files.all()], ["main", "chapter"])
         self.assertFalse((self.data / "project.json").exists())
