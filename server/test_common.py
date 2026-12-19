@@ -1,9 +1,11 @@
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from common import MAX_FILES, MAX_REQUEST, atomic_json, validate_project
+from common import MAX_FILES, MAX_REQUEST, atomic_json, log_level, validate_project
 
 
 def project(files=None, folders=None, revision=0):
@@ -113,6 +115,20 @@ class AtomicJsonTests(unittest.TestCase):
             atomic_json(path, {"text": "ü"})
             self.assertEqual(json.loads(path.read_bytes()), {"text": "ü"})
             self.assertEqual([p.name for p in Path(temp).iterdir()], ["project.json"])
+
+
+class LogLevelTests(unittest.TestCase):
+    def level(self, value):
+        with mock.patch.dict(os.environ, {"HOMETEX_LOG_LEVEL": value}):
+            return log_level()
+
+    def test_defaults_to_info_and_ignores_case(self):
+        self.assertEqual(self.level(""), "INFO")
+        self.assertEqual(self.level("warning"), "WARNING")
+
+    def test_rejects_an_unknown_level(self):
+        with self.assertRaisesRegex(ValueError, "HOMETEX_LOG_LEVEL must be one of"):
+            self.level("loud")
 
 
 if __name__ == "__main__":

@@ -26,7 +26,7 @@ COPY server/hometex /app/hometex
 COPY server/editor /app/editor
 USER 10001:10001
 EXPOSE 8000
-CMD ["sh", "-c", "python manage.py migrate --noinput && python manage.py bootstrap && exec gunicorn hometex.wsgi --bind 0.0.0.0:8000 --workers 1 --threads 16 --timeout 60 --worker-tmp-dir /tmp --access-logfile -"]
+CMD ["sh", "-c", "python manage.py migrate --noinput && python manage.py bootstrap && exec gunicorn hometex.wsgi --bind 0.0.0.0:8000 --workers 1 --threads 16 --timeout 60 --worker-tmp-dir /tmp"]
 
 # Tectonic's static Linux release, checked against the SHA-256 digests GitHub publishes for it.
 FROM base AS tectonic-amd64

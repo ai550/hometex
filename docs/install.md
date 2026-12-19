@@ -45,6 +45,24 @@ HOMETEX_BEHIND_TLS_PROXY=1
 
 The proxy must send X-Forwarded-Proto. HOMETEX_BEHIND_TLS_PROXY also marks the session cookies Secure.
 
+## Logs
+
+Both services log to their container's output:
+
+~~~sh
+docker compose logs -f            # both services
+docker compose logs -f compiler   # only builds
+~~~
+
+- **hometex.request:** one line per request with the method, path, status and duration.
+- **hometex.account:** sign-ins, failed sign-ins and sign-outs.
+- **hometex.build** and **hometex.compiler:** each build's start, result and duration, and problems between the two services. Both use the same build ID.
+- **django.request:** unexpected server errors, with a traceback.
+
+The logs leave out passwords, cookies, query strings and the text of your documents. A failed sign-in names the account only if it exists. To see why a document does not build, read the build log in the editor.
+
+Set HOMETEX_LOG_LEVEL in .env to change how much HomeTeX logs: INFO (the default), or WARNING to keep only problems, such as failed sign-ins and failed builds. Then run docker compose up -d.
+
 ## Upgrading from the single-password version
 
 Rebuild and start as usual. On first start the new server creates its database in the data volume, creates the hometex account from HOMETEX_PASSWORD, imports the saved project.json into that account as the project "Imported project" in the workspace "My workspace", and renames the file to project.json.imported. Then sign in with the same username and password as before.

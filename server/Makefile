@@ -45,7 +45,7 @@ tests: tests-unit tests-integration ## Run all tests
 
 tests-unit: $(STAMP) ## Run the Django, DRF and validator tests
 	@tmp=$$(mktemp -d) && trap 'rm -rf "$$tmp"' EXIT && \
-		HOMETEX_DATA="$$tmp" $(BIN)/python manage.py test -v 2
+		HOMETEX_DATA="$$tmp" HOMETEX_LOG_LEVEL=CRITICAL $(BIN)/python manage.py test -v 2
 
 tests-integration: ## Build and start the Docker stack, run the Tectonic and smoke tests, restart, check persistence
 	@export COMPOSE_PROJECT_NAME=$(TEST_PROJECT) HOMETEX_PORT=$(TEST_PORT) HOMETEX_PASSWORD=$(TEST_PASSWORD) \

@@ -12,6 +12,8 @@ services:
       HOMETEX_CSRF_TRUSTED_ORIGINS: ${HOMETEX_CSRF_TRUSTED_ORIGINS:-}
       # Set to 1 behind a reverse proxy that terminates HTTPS and sends X-Forwarded-Proto.
       HOMETEX_BEHIND_TLS_PROXY: ${HOMETEX_BEHIND_TLS_PROXY:-}
+      # DEBUG, INFO, WARNING, ERROR or CRITICAL.
+      HOMETEX_LOG_LEVEL: ${HOMETEX_LOG_LEVEL:-INFO}
     read_only: true
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
@@ -36,6 +38,8 @@ services:
       context: .
       target: compiler
     user: "10001:10001"
+    environment:
+      HOMETEX_LOG_LEVEL: ${HOMETEX_LOG_LEVEL:-INFO}
     network_mode: none
     read_only: true
     cap_drop: [ALL]
