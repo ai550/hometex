@@ -299,6 +299,48 @@ class ProjectTests(ApiTestCase):
         self.assertIn("frame-ancestors 'none'", response["Content-Security-Policy"])
 
 
+class LoggingTests(ApiTestCase):
+    def sign_in(self, username, password):
+        with self.assertLogs("hometex.account", "INFO") as logs:
+            response = self.client.post("/api/auth/login", {"username": username, "password": password}, format="json")
+        return response, logs.output
+
+    def test_each_request_is_one_line_without_the_query_string(self):
+        with self.assertLogs("hometex.request", "INFO") as logs:
+            self.client.get("/api/workspaces?token=private")
+            self.client.get("/api/no%0Asuch")
+        first, second = logs.output
+        self.assertRegex(first, r"^INFO:hometex\.request:GET /api/workspaces 200 \d+ms$")
+        self.assertRegex(second, r"^INFO:hometex\.request:GET /api/no%0Asuch 404 \d+ms$")
+
+    def test_an_unexpected_error_is_logged_with_its_traceback(self):
+        self.client.raise_request_exception = False
+        with (
+            mock.patch("editor.views.store.workspace_summaries", side_effect=RuntimeError("boom")),
+            self.assertLogs("hometex.request", "INFO") as requests,
+            self.assertLogs("django.request", "ERROR") as errors,
+        ):
+            self.assertEqual(self.client.get("/api/workspaces").status_code, 500)
+        self.assertIn("GET /api/workspaces 500", requests.output[0])
+        self.assertIn("RuntimeError: boom", errors.output[0])
+
+    def test_sign_in_and_out(self):
+        self.client = APIClient()
+        response, output = self.sign_in("alice", PASSWORD)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(output, ["INFO:hometex.account:alice signed in"])
+        with self.assertLogs("hometex.account", "INFO") as logs:
+            self.assertEqual(self.client.post("/api/auth/logout").status_code, 200)
+        self.assertEqual(logs.output, ["INFO:hometex.account:alice signed out"])
+
+    def test_failed_sign_in_names_only_existing_accounts(self):
+        self.client = APIClient()
+        _, output = self.sign_in("alice", "wrong-secret")
+        self.assertEqual(output, ["WARNING:hometex.account:Failed sign-in for alice"])
+        _, output = self.sign_in("typed-my-password-here", "x")
+        self.assertEqual(output, ["WARNING:hometex.account:Failed sign-in for an unknown account"])
+
+
 class SinglePageAppTests(TestCase):
     def test_client_routes_get_index_html_with_security_headers(self):
         static = Path(tempfile.mkdtemp())
@@ -389,13 +431,18 @@ class CompileTests(ApiTestCase):
             response = self.client.post("/api/compile", sample(), format="json")
         self.assertEqual(response.status_code, 409)
         self.assertEqual(response.json(), {"error": "Another build is running. Try again in a moment."})
-        with self.assertRaises(spool.ServiceError) as raised:
+        with self.assertRaises(spool.ServiceError) as raised, self.assertLogs("hometex.build", "ERROR") as logs:
             spool.compile_project(sample(), wait=0.2)
+        self.assertIn("got no answer from the compiler in 0.2 seconds", logs.output[0])
         self.assertEqual(raised.exception.status_code, 504)
 
     def test_missing_spool(self):
-        with override_settings(SPOOL=self.spool / "missing" / "deeper"):
+        with (
+            override_settings(SPOOL=self.spool / "missing" / "deeper"),
+            self.assertLogs("hometex.build", "ERROR") as logs,
+        ):
             response = self.client.post("/api/compile", sample(), format="json")
+        self.assertIn("FileNotFoundError", logs.output[0])
         self.assertEqual(response.status_code, 503)
 
 

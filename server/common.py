@@ -9,6 +9,16 @@ MAX_LOG = 24 * 1024
 MAX_FILES = 24
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,79}")
 IDENT = re.compile(r"[a-z][a-z0-9-]{0,39}")
+# Both services log to the container's output in this format; `docker compose logs` shows it.
+LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
+LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
+
+
+def log_level():
+    level = os.environ.get("HOMETEX_LOG_LEVEL", "").strip().upper() or "INFO"
+    if level not in LOG_LEVELS:
+        raise ValueError(f"HOMETEX_LOG_LEVEL must be one of {', '.join(LOG_LEVELS)}, not {level!r}.")
+    return level
 
 
 def atomic_bytes(path, data):

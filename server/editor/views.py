@@ -1,5 +1,7 @@
+import logging
+
 from django.conf import settings
-from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth import authenticate, get_user_model, login, logout
 from django.http import Http404, HttpResponse, JsonResponse
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
@@ -13,6 +15,16 @@ from rest_framework.views import APIView
 from . import spool, store
 from .exceptions import Conflict
 from .serializers import LoginSerializer, NameSerializer, ProjectSerializer
+
+account_logger = logging.getLogger("hometex.account")
+
+
+def log_failed_sign_in(username):
+    """Names only accounts that exist: people sometimes type their password into the username field."""
+    if get_user_model().objects.filter(username=username).exists():
+        account_logger.warning("Failed sign-in for %s", username)
+    else:
+        account_logger.warning("Failed sign-in for an unknown account")
 
 
 def user_payload(user):
@@ -39,14 +51,18 @@ class LoginView(APIView):
             raise ValidationError("Enter a username and password.")
         user = authenticate(request, **credentials.validated_data)
         if user is None:
+            log_failed_sign_in(credentials.validated_data["username"])
             raise ValidationError("Wrong username or password.")
         login(request, user)
+        account_logger.info("%s signed in", user.get_username())
         return Response({"user": user_payload(user)})
 
 
 class LogoutView(APIView):
     def post(self, request):
+        username = request.user.get_username()
         logout(request)
+        account_logger.info("%s signed out", username)
         return Response({"user": None})
 
 

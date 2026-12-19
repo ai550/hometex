@@ -166,6 +166,44 @@ class RunJobTests(WorkDirMixin, unittest.TestCase):
         self.assertTrue(json.loads((job / "result.json").read_text())["ok"])
         self.assertEqual((job / "result.pdf").read_bytes(), FAKE_PDF)
 
+    def run_logged(self, job, fake):
+        with mock.patch.object(worker.subprocess, "run", fake), self.assertLogs("hometex.compiler", "INFO") as logs:
+            worker.run_job(job)
+        return logs.output
+
+    def test_logs_the_start_and_result_of_a_build(self):
+        started, finished = self.run_logged(self.make_job(mock_project()), FakeTectonic())
+
+        self.assertEqual(started, f"INFO:hometex.compiler:Build {'a' * 32} started")
+        self.assertRegex(finished, rf"^INFO:.*a succeeded in \d+\.\ds \({len(FAKE_PDF)} byte PDF\)$")
+
+    def test_logs_why_a_build_failed_without_the_tex_output(self):
+        fake = FakeTectonic(returncode=1, output=b"error: Main.tex:3: private text\n", pdf=None)
+
+        output = self.run_logged(self.make_job(mock_project(BROKEN_TEX)), fake)
+
+        self.assertRegex(output[-1], r"^WARNING:.* failed in \d+\.\ds: No PDF produced\.$")
+        self.assertNotIn("private text", "\n".join(output))
+
+    def test_logs_a_timeout(self):
+        fake = mock.Mock(side_effect=subprocess.TimeoutExpired("tectonic", worker.TIMEOUT))
+
+        output = self.run_logged(self.make_job(mock_project()), fake)
+
+        self.assertRegex(output[-1], rf"^WARNING:.*: The build timed out after {worker.TIMEOUT} seconds\.$")
+
+    def test_logs_a_build_canceled_while_it_ran(self):
+        job = self.make_job(mock_project())
+        tectonic = FakeTectonic()
+
+        def cancel(*args, **kwargs):
+            shutil.rmtree(job)
+            return tectonic(*args, **kwargs)
+
+        output = self.run_logged(job, cancel)
+
+        self.assertEqual(output[-1], f"WARNING:hometex.compiler:Build {'a' * 32} was canceled")
+
     def test_reports_a_missing_tectonic(self):
         job = self.make_job(mock_project())
 

@@ -104,6 +104,7 @@ jobs:
         working-directory: server
         env:
           HOMETEX_DATA: ${{ runner.temp }}/hometex-data
+          HOMETEX_LOG_LEVEL: CRITICAL
         run: python manage.py test -v 2
 
   integration-tests:

@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import re
 import resource
@@ -7,7 +8,18 @@ import tempfile
 import time
 from pathlib import Path
 
-from common import MAX_LOG, MAX_PDF, MAX_REQUEST, atomic_bytes, atomic_json, validate_project
+from common import (
+    LOG_FORMAT,
+    MAX_LOG,
+    MAX_PDF,
+    MAX_REQUEST,
+    atomic_bytes,
+    atomic_json,
+    log_level,
+    validate_project,
+)
+
+logger = logging.getLogger("hometex.compiler")
 
 SPOOL = Path(os.environ.get("HOMETEX_SPOOL", "/spool"))
 WORK = Path(os.environ.get("HOMETEX_WORK", "/tmp"))
@@ -126,10 +138,21 @@ def compile_tex(project):
         return {"ok": False, "log": f"{fallback}\n\n{log}".strip()}, None
 
 
+def log_result(name, response, pdf, duration):
+    if pdf is not None:
+        logger.info("Build %s succeeded in %.1fs (%d byte PDF)", name, duration, len(pdf))
+    else:
+        # The first line is HomeTeX's own reason. The rest is TeX output, which can quote the document.
+        reason = response["log"].partition("\n")[0]
+        logger.warning("Build %s failed in %.1fs: %s", name, duration, reason)
+
+
 def run_job(job):
     request = job / "request.json"
     if not request.is_file() or (job / "result.json").exists():
         return
+    logger.info("Build %s started", job.name)
+    started = time.monotonic()
     try:
         with request.open("rb") as source:
             raw = source.read(MAX_REQUEST + 1)
@@ -139,9 +162,12 @@ def run_job(job):
         response, pdf = compile_tex(project)
     except FileNotFoundError:
         if not job.exists():
+            logger.warning("Build %s was canceled", job.name)
             return
+        logger.error("Build %s could not run: the Tectonic executable is unavailable", job.name)
         response, pdf = {"ok": False, "log": "The Tectonic executable is unavailable."}, None
     except (ValueError, RecursionError, subprocess.SubprocessError, OSError):
+        logger.exception("Build %s could not be read or built", job.name)
         response, pdf = {"ok": False, "log": "The compiler could not read or build this project."}, None
     try:
         if pdf is not None:
@@ -149,13 +175,16 @@ def run_job(job):
         atomic_json(job / "result.json", response)
     except FileNotFoundError:
         # A canceled/timed-out request may already have been removed.
-        pass
+        logger.warning("Build %s was canceled", job.name)
+        return
+    log_result(job.name, response, pdf, time.monotonic() - started)
 
 
 def main():
+    logging.basicConfig(format=LOG_FORMAT, level=log_level())
     resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_PDF, MAX_PDF))
     resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
-    print("HomeTeX compiler waiting for work", flush=True)
+    logger.info("HomeTeX compiler waiting for work")
     while True:
         for job in SPOOL.iterdir():
             if re.fullmatch(r"[0-9a-f]{32}", job.name) and job.is_dir():

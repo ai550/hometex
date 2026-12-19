@@ -4,7 +4,7 @@ from pathlib import Path
 
 from django.utils.csp import CSP
 
-from common import MAX_REQUEST
+from common import LOG_FORMAT, MAX_REQUEST, log_level
 
 DATA = Path(os.environ.get("HOMETEX_DATA", "/data"))
 SPOOL = Path(os.environ.get("HOMETEX_SPOOL", "/spool"))
@@ -44,6 +44,8 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    # First, so it sees every response (static files and errors too) and the whole duration.
+    "hometex.middleware.log_requests",
     "django.middleware.security.SecurityMiddleware",
     "hometex.middleware.no_store",
     "django.middleware.csp.ContentSecurityPolicyMiddleware",
@@ -130,8 +132,13 @@ REST_FRAMEWORK = {
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
-    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "formatters": {"line": {"format": LOG_FORMAT}},
+    "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "line"}},
     "root": {"handlers": ["console"], "level": "WARNING"},
-    # Gunicorn's access log already records 4xx responses.
-    "loggers": {"django.request": {"level": "ERROR"}},
+    "loggers": {
+        "hometex": {"level": log_level()},
+        # hometex.request records every response; these add only errors, with their tracebacks.
+        "django.request": {"level": "ERROR"},
+        "django.server": {"level": "ERROR"},
+    },
 }
